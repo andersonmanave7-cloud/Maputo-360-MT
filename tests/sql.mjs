@@ -41,7 +41,7 @@ await as(b); assert.equal((await db.query('select * from territorial_operations'
 await db.exec('reset role');
 const types = readFileSync(new URL('../src/types.ts', import.meta.url), 'utf8').replace(/\{ at: string; text: string \}\[\]/g, 'x');
 const fields = name => [...types.match(new RegExp(`interface ${name} extends Base \\{([\\s\\S]*?)\\n?\\}`))[1].replace(/\{[^}]*\}\[\]/g, 'x').matchAll(/(\w+)\s*:/g)].map(m => m[1]);
-for (const [type, table] of [['Business', 'businesses'], ['Visit', 'business_visits'], ['Opportunity', 'sales_opportunities'], ['Expense', 'prospecting_costs'], ['Territory', 'territorial_operations'], ['Task', 'territorial_tasks'], ['Survey', 'territory_surveys'], ['Criteria', 'territorial_criteria'], ['ExtraBairro', 'custom_neighborhoods']]) {
+for (const [type, table] of [['Business', 'businesses'], ['Visit', 'business_visits'], ['Opportunity', 'sales_opportunities'], ['Expense', 'prospecting_costs'], ['Territory', 'territorial_operations'], ['Task', 'territorial_tasks'], ['Survey', 'territory_surveys'], ['Criteria', 'territorial_criteria'], ['ExtraBairro', 'custom_neighborhoods'], ['Mark', 'territorial_marks']]) {
   const cols = new Set((await db.query('select column_name c from information_schema.columns where table_name=$1', [table])).rows.map(x => x.c));
   const missing = ['id', 'updatedAt', 'deleted', ...fields(type)].map(f => f.replace(/[A-Z]/g, c => '_' + c.toLowerCase())).filter(c => !cols.has(c));
   assert.deepEqual(missing, [], table);

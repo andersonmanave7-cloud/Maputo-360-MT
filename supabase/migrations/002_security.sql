@@ -18,7 +18,7 @@ create policy log_read on activity_logs for select to authenticated using (organ
 do $$
 declare t text;
 begin
-  foreach t in array array['streets','businesses','business_contacts','business_visits','sales_opportunities','prospecting_costs','territory_surveys','attachments','territorial_operations','territorial_tasks','territorial_criteria','custom_neighborhoods','territorial_progress'] loop
+  foreach t in array array['streets','businesses','business_contacts','business_visits','sales_opportunities','prospecting_costs','territory_surveys','attachments','territorial_operations','territorial_tasks','territorial_criteria','custom_neighborhoods','territorial_marks','territorial_progress'] loop
     execute format('alter table %I enable row level security', t);
     execute format('create policy read on %I for select to authenticated using (organization_id = my_org())', t);
     execute format('create policy ins on %I for insert to authenticated with check (organization_id = my_org() and my_role() in (''admin'',''director'',''field''))', t);
@@ -38,7 +38,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['businesses','business_visits','sales_opportunities','prospecting_costs','territorial_operations','territorial_tasks','territory_surveys','territorial_criteria','custom_neighborhoods'] loop
+  foreach t in array array['businesses','business_visits','sales_opportunities','prospecting_costs','territorial_operations','territorial_tasks','territory_surveys','territorial_criteria','custom_neighborhoods','territorial_marks'] loop
     execute format('create trigger newest before update on %I for each row execute function keep_newest()', t);
     execute format('create trigger audit after insert or update or delete on %I for each row execute function audit()', t);
   end loop;

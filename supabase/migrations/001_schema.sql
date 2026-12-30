@@ -63,6 +63,10 @@ create table custom_neighborhoods (
   id text not null, organization_id uuid not null references organizations(id), district text not null, name text not null,
   deleted boolean not null default false, updated_at timestamptz not null default now(), primary key (organization_id, id)
 );
+create table territorial_marks (
+  id text not null, organization_id uuid not null references organizations(id), name text not null, lat double precision not null, lng double precision not null, radius integer not null check (radius > 0), note text not null default '',
+  deleted boolean not null default false, updated_at timestamptz not null default now(), primary key (organization_id, id)
+);
 -- Fotografia periódica do progresso, para relatórios no servidor.
 create table territorial_progress (id bigint generated always as identity primary key, organization_id uuid not null references organizations(id), territory_id text not null, status text not null check (status in ('NOT_STARTED','IN_PROGRESS','COMPLETED','PENDING')), progress integer not null check (progress between 0 and 100), recorded_on date not null default current_date);
 create table attachments (id uuid primary key default gen_random_uuid(), organization_id uuid not null references organizations(id), business_id text not null references businesses(id) on delete cascade, path text not null, authorized boolean not null default false, created_at timestamptz not null default now(), created_by uuid default auth.uid());

@@ -1,6 +1,7 @@
 # Estado
 ## Concluído
 Mapa com zoom, rotação, inclinação, escala, camadas, legenda, agrupamento, mapa de calor, pesquisa e geolocalização; distritos, bairros e ruas; ficha de empresa completa com filtros, edição, arquivo, histórico e anti-duplicados; agenda, visitas e pipeline; oportunidades; custos; painéis e relatórios (CSV e impressão); cópia de segurança; SQL com RLS e auditoria.
+Mapa: posição em tempo real ("Seguir-me", não é gravada) e zonas marcadas, separadas da expansão. GPS testado só com posição simulada.
 Versão 2.0: estados territoriais com preenchimento do polígono, expansão por distrito e bairro (tarefas, pendências, critérios, validação), camadas por estado, importação CSV, indicadores por período e sector.
 ## Pronto mas por ligar ou validar
 - Login e sincronização Supabase (código escrito, nunca ligado a um projecto real).

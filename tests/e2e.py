@@ -145,6 +145,21 @@ def run(p, engine, name, opts):
     close(); page.reload(); page.wait_for_selector('.map canvas'); time.sleep(1.5); chip(); close()
     expect(page, name, '9-verde-persistiu', 'verde')
     more('Expansão'); page.screenshot(path=f'tests/shots/{name}-expansao.png')
+    # posição em tempo real e zona marcada
+    nav('Mapa')
+    if page.get_by_role('button', name='Fechar painel').count(): page.get_by_role('button', name='Fechar painel').click()
+    ctx.grant_permissions(['geolocation']); ctx.set_geolocation({'latitude': -25.950, 'longitude': 32.580, 'accuracy': 20})
+    page.get_by_role('button', name='Seguir-me').click(); page.locator('.me').wait_for(); time.sleep(2.5)
+    page.screenshot(path=f'tests/shots/{name}-eu.png')
+    ctx.set_geolocation({'latitude': -25.952, 'longitude': 32.583, 'accuracy': 20}); time.sleep(2)
+    before = page.evaluate("localStorage.getItem('m360.db.v1')"); assert '32.583' not in before, 'posição não deve ser gravada'
+    page.get_by_role('button', name='Marcar zona').click(); page.get_by_label('Nome da zona').fill('Zona Teste'); page.get_by_label('Raio').select_option('250')
+    page.get_by_role('button', name='Guardar zona').click(); time.sleep(1)
+    db = json.loads(page.evaluate("localStorage.getItem('m360.db.v1')"))
+    assert [(m['name'], m['radius'], round(m['lat'], 3), round(m['lng'], 3)) for m in db['marks']] == [('Zona Teste', 250, -25.952, 32.583)], db['marks']
+    assert db['territories'] == json.loads(before)['territories'], 'marcar zona não pode mexer na expansão'
+    page.screenshot(path=f'tests/shots/{name}-zona.png')
+    page.get_by_role('button', name='Parar').click(); page.locator('.me').wait_for(state='detached', timeout=5000)
     # importação CSV
     more('Configurações')
     page.locator('input[type=file][accept*=csv]').set_input_files(files=[{"name": "e.csv", "mimeType": "text/csv", "buffer": "Nome;Bairro;Sector\nCSV Teste;Coop;Comércio\n;Coop;Comércio\n".encode()}])

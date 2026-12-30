@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DB } from './types';
 import { DISTRICTS, norm } from './data/territory';
-import { load, persist } from './lib/store';
+import { load, persist, upsert } from './lib/store';
 import { Layers, loadLayers } from './lib/geo';
 import { active } from './lib/metrics';
 import { assess, bairrosOf, STATUS, Status } from './lib/expansion';
@@ -64,6 +64,7 @@ export default function App() {
     const opp = new Set(live(db.opportunities).filter(o => o.status === 'aberta').map(o => o.businessId));
     return Object.fromEntries(companies.map(b => [b.id, { verified: b.validation === 'Verificada', opportunity: opp.has(b.id), visited: done.has(b.id), pending: pending.has(b.id) }]));
   }, [db, companies]);
+  const marks = useMemo(() => live(db.marks), [db.marks]);
   const surveys = useMemo(() => Object.fromEntries(live(db.surveys).map(s => [s.id, s.survey])), [db.surveys]);
   const go = (p: Page) => { setPage(p); setOpen(''); setSel(undefined); if (p === 'empresas') setFilter({}); };
   const show = (s: Sel, point?: [number, number]) => {
@@ -108,7 +109,7 @@ export default function App() {
     <main>
       {error && <div role="alert" className="alert">{error}</div>}
       <div className={onMap ? 'mappage' : 'mappage off'}>
-        <MapView statuses={statuses} flags={flags} surveys={surveys} selected={onMap ? sel : undefined} businesses={companies} layers={layers} focus={focus} onOpen={setOpen} onSelect={s => show(s)} onView={setView} />
+        <MapView marks={marks} saveMark={(m, log) => save(upsert(db, 'marks', m, log))} statuses={statuses} flags={flags} surveys={surveys} selected={onMap ? sel : undefined} businesses={companies} layers={layers} focus={focus} onOpen={setOpen} onSelect={s => show(s)} onView={setView} />
         <div className="search">
           <input type="search" aria-label="Pesquisa geográfica" placeholder="Pesquisar empresa, rua, bairro…" value={q} onChange={e => setQ(e.target.value)} />
           {hits.length > 0 && <div className="card results">{hits.map((h, i) => <button key={i} onClick={h.run}><span>{h.label}</span><small>{h.kind}</small></button>)}</div>}

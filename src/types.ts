@@ -28,6 +28,8 @@ export interface Task extends Base { territoryId: string; title: string; kind: '
 export interface Survey extends Base { name: string; district: string; bairro: string; survey: 'Por levantar' | 'Em curso' | 'Levantada' }
 export interface Criteria extends Base { minCompanies: number; visitedPct: number; streetsPct: number; verifiedPct: number }
 export interface ExtraBairro extends Base { district: string; name: string }
-export interface DB { version: 2; businesses: Business[]; visits: Visit[]; opportunities: Opportunity[]; expenses: Expense[]; territories: Territory[]; tasks: Task[]; surveys: Survey[]; criteria: Criteria[]; extraBairros: ExtraBairro[]; log: { at: string; text: string }[] }
-export const COLLECTIONS = ['businesses', 'visits', 'opportunities', 'expenses', 'territories', 'tasks', 'surveys', 'criteria', 'extraBairros'] as const;
+/** Zona anotada no mapa; não entra na expansão nem muda estados. */
+export interface Mark extends Base { name: string; lat: number; lng: number; radius: number; note: string }
+export interface DB { version: 2; marks: Mark[]; businesses: Business[]; visits: Visit[]; opportunities: Opportunity[]; expenses: Expense[]; territories: Territory[]; tasks: Task[]; surveys: Survey[]; criteria: Criteria[]; extraBairros: ExtraBairro[]; log: { at: string; text: string }[] }
+export const COLLECTIONS = ['businesses', 'visits', 'opportunities', 'expenses', 'territories', 'tasks', 'surveys', 'criteria', 'extraBairros', 'marks'] as const;
 export type Collection = (typeof COLLECTIONS)[number];

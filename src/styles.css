@@ -71,3 +71,9 @@ summary{cursor:pointer;display:flex;justify-content:space-between;min-height:24p
 .chips i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
 .maplegend{position:absolute;left:10px;bottom:62px;z-index:2;padding:6px 8px;max-width:190px;background:#0d1218e6}.maplegend .legend{font-size:10px;gap:3px 8px}
 .mapmsg{bottom:150px}
+
+.me{width:22px;height:22px;border-radius:50%;background:#22d3ee;border:3px solid #fff;box-shadow:0 0 0 0 #22d3ee99;animation:pulse 1.8s infinite;pointer-events:none}
+.me b{position:absolute;top:-20px;left:50%;transform:translateX(-50%);font-size:11px;background:#06090d;color:#fff;border-radius:6px;padding:1px 6px}
+@keyframes pulse{to{box-shadow:0 0 0 18px transparent}}
+.markform{position:absolute;left:10px;right:10px;top:110px;max-width:320px;z-index:6}
+.markdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#A855F7;margin-right:4px}

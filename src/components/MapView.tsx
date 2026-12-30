@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import maplibregl, { Map as MLMap, GeoJSONSource } from 'maplibre-gl';
 import type { FeatureCollection, Feature } from 'geojson';
-import { Business } from '../types';
+import { Business, Mark } from '../types';
 import { CITY_CENTER, DISTRICTS, norm } from '../data/territory';
 import { Layers, bounds } from '../lib/geo';
 import { SELECTED, STATUS, Status } from '../lib/expansion';
@@ -10,11 +10,17 @@ import { stageColor } from '../lib/metrics';
 
 export interface Flags { verified: boolean; opportunity: boolean; visited: boolean; pending: boolean }
 export interface Focus { district?: string; bairro?: string; street?: string; point?: [number, number]; n: number }
-interface Props { statuses?: { districts: Record<string, Status>; bairros: Record<string, Status> }; flags?: Record<string, Flags>; surveys?: Record<string, string>; selected?: { district?: string; bairro?: string }; businesses: Business[]; layers: Layers; focus?: Focus; onOpen?: (id: string) => void; onSelect?: (s: { district?: string; bairro?: string; street?: string }) => void; pick?: (lat: number, lng: number) => void; start?: [number, number]; onView?: (bbox: [number, number, number, number]) => void }
+interface Props { marks?: Mark[]; saveMark?: (m: Partial<Mark>, log: string) => boolean; statuses?: { districts: Record<string, Status>; bairros: Record<string, Status> }; flags?: Record<string, Flags>; surveys?: Record<string, string>; selected?: { district?: string; bairro?: string }; businesses: Business[]; layers: Layers; focus?: Focus; onOpen?: (id: string) => void; onSelect?: (s: { district?: string; bairro?: string; street?: string }) => void; pick?: (lat: number, lng: number) => void; start?: [number, number]; onView?: (bbox: [number, number, number, number]) => void }
 
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const SAT = import.meta.env.VITE_SATELLITE_TILES as string | undefined;
 const statusColor: any = ['match', ['coalesce', ['feature-state', 'status'], 'NOT_STARTED'], 'IN_PROGRESS', STATUS.IN_PROGRESS.color, 'COMPLETED', STATUS.COMPLETED.color, 'PENDING', STATUS.PENDING.color, STATUS.NOT_STARTED.color];
+/** Círculo em metros à volta de um ponto. */
+const circle = (lng: number, lat: number, m: number, props: object = {}): Feature => {
+  const dy = m / 111320, dx = dy / Math.cos((lat * Math.PI) / 180);
+  const ring = Array.from({ length: 49 }, (_, i) => [lng + dx * Math.cos((i / 48) * 2 * Math.PI), lat + dy * Math.sin((i / 48) * 2 * Math.PI)]);
+  return { type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [ring] } };
+};
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 export default function MapView(p: Props) {
@@ -24,7 +30,13 @@ export default function MapView(p: Props) {
   const [ready, setReady] = useState(false);
   const [msg, setMsg] = useState('A carregar o mapa…');
   const [panel, setPanel] = useState(false);
-  const [show, setShow] = useState({ districts: true, bairros: true, streets: true, companies: true, verified: false, opportunity: false, visited: false, pending: false, heat: false, COMPLETED: true, IN_PROGRESS: true, PENDING: true, sat: false });
+  const [show, setShow] = useState({ districts: true, bairros: true, streets: true, companies: true, verified: false, opportunity: false, visited: false, pending: false, heat: false, COMPLETED: true, IN_PROGRESS: true, PENDING: true, sat: false, marks: true });
+  // Posição em tempo real: só existe neste ecrã, não é gravada nem enviada.
+  const [me, setMe] = useState<{ lng: number; lat: number; acc: number }>();
+  const [tracking, setTracking] = useState(false);
+  const [follow, setFollow] = useState(true);
+  const [draft, setDraft] = useState<Partial<Mark>>();
+  const meMarker = useRef<maplibregl.Marker | null>(null);
 
   useEffect(() => {
     let m: MLMap;
@@ -58,18 +70,26 @@ export default function MapView(p: Props) {
       m.addLayer({ id: 'pins', type: 'circle', source: 'companies', filter: ['!', ['has', 'point_count']], paint: { 'circle-color': ['get', 'color'], 'circle-radius': 8, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
       for (const [k, c, r] of [['verified', '#2ee6a6', 11], ['opportunity', '#E9A321', 14], ['visited', '#7db4ff', 17], ['pending', '#ff6b6b', 20]] as const)
         m.addLayer({ id: `flag-${k}`, type: 'circle', source: 'companies', filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', k], true]], layout: { visibility: 'none' }, paint: { 'circle-color': 'transparent', 'circle-radius': r, 'circle-stroke-width': 2, 'circle-stroke-color': c } });
+      src('me-area'); src('marks'); src('mark-points');
+      m.addLayer({ id: 'me-area', type: 'fill', source: 'me-area', paint: { 'fill-color': '#22d3ee', 'fill-opacity': 0.14 } });
+      m.addLayer({ id: 'marks-fill', type: 'fill', source: 'marks', paint: { 'fill-color': '#A855F7', 'fill-opacity': 0.18 } });
+      m.addLayer({ id: 'marks-line', type: 'line', source: 'marks', paint: { 'line-color': '#c084fc', 'line-width': 2, 'line-dasharray': [2, 1.5] } });
+      m.addLayer({ id: 'marks-dot', type: 'circle', source: 'mark-points', paint: { 'circle-color': '#A855F7', 'circle-radius': 8, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
+      m.addLayer({ id: 'marks-name', type: 'symbol', source: 'mark-points', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.4] }, paint: { 'text-color': '#e9d5ff', 'text-halo-color': '#06090d', 'text-halo-width': 1.6 } });
+      m.on('click', 'marks-dot', e => { const found = props.current.marks?.find(x => x.id === e.features![0].properties.id); if (found) setDraft(found); });
+      m.on('dragstart', () => setFollow(false));
       m.on('click', 'clusters', async e => { const f: any = e.features![0]; const zoom = await (m.getSource('companies') as GeoJSONSource).getClusterExpansionZoom(f.properties.cluster_id); m.easeTo({ center: f.geometry.coordinates, zoom }); });
       m.on('click', 'pins', e => props.current.onOpen?.(String(e.features![0].properties.id)));
       // Um único clique: empresa > rua > bairro do distrito aberto > distrito.
       m.on('click', e => {
         const at = (l: string) => (m.getLayer(l) ? m.queryRenderedFeatures(e.point, { layers: [l] })[0]?.properties : undefined);
-        if (at('pins') || at('clusters')) return;
+        if (at('pins') || at('clusters') || at('marks-dot')) return;
         const street = at('streets-line'); if (street) return props.current.onSelect?.({ street: street.key });
         const district = at('districts-fill')?.name, bairro = at('bairros-fill')?.name, sel = props.current.selected;
         if (bairro && (m.getZoom() >= 12.3 || (sel?.district && (!district || district === sel.district)))) return props.current.onSelect?.({ bairro });
         if (district) props.current.onSelect?.({ district });
       });
-      for (const l of ['clusters', 'pins', 'streets-line']) { m.on('mouseenter', l, () => { m.getCanvas().style.cursor = 'pointer'; }); m.on('mouseleave', l, () => { m.getCanvas().style.cursor = ''; }); }
+      for (const l of ['clusters', 'pins', 'streets-line', 'marks-dot']) { m.on('mouseenter', l, () => { m.getCanvas().style.cursor = 'pointer'; }); m.on('mouseleave', l, () => { m.getCanvas().style.cursor = ''; }); }
       setReady(true);
     });
     m.on('moveend', (e: any) => {
@@ -89,6 +109,34 @@ export default function MapView(p: Props) {
     const pts: FeatureCollection = { type: 'FeatureCollection', features: p.businesses.filter(b => b.lat !== null && b.lng !== null).map(b => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [b.lng!, b.lat!] }, properties: { id: b.id, color: stageColor(b.stage), ...p.flags?.[b.id] } })) };
     set('companies', pts); set('heat', pts);
   }, [ready, p.businesses, p.layers, p.flags, p.surveys]);
+
+  useEffect(() => {
+    if (!tracking) return;
+    if (!navigator.geolocation) { setMsg('Este dispositivo não dá a localização.'); setTracking(false); return; }
+    const watch = navigator.geolocation.watchPosition(
+      pos => { setMsg(''); setMe({ lng: pos.coords.longitude, lat: pos.coords.latitude, acc: pos.coords.accuracy }); },
+      err => { if (err.code === err.PERMISSION_DENIED) { setMsg('Localização não autorizada. Autorize nas definições do navegador.'); setTracking(false); } else setMsg('À procura do sinal de localização…'); },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    return () => { navigator.geolocation.clearWatch(watch); setMe(undefined); };
+  }, [tracking]);
+
+  useEffect(() => {
+    const m = map.current; if (!m || !ready) return;
+    (m.getSource('me-area') as GeoJSONSource).setData({ type: 'FeatureCollection', features: me ? [circle(me.lng, me.lat, me.acc)] : [] });
+    if (!me) { meMarker.current?.remove(); meMarker.current = null; return; }
+    if (!meMarker.current) {
+      const el = document.createElement('div'); el.className = 'me'; el.innerHTML = '<b>Eu</b>';
+      meMarker.current = new maplibregl.Marker({ element: el }).setLngLat([me.lng, me.lat]).addTo(m);
+      m.flyTo({ center: [me.lng, me.lat], zoom: Math.max(m.getZoom(), 16.5) });
+    } else { meMarker.current.setLngLat([me.lng, me.lat]); if (follow) m.easeTo({ center: [me.lng, me.lat], duration: 600 }); }
+  }, [ready, me]);
+
+  useEffect(() => {
+    const m = map.current; if (!m || !ready) return;
+    const list = [...(p.marks ?? []).filter(x => x.id !== draft?.id), ...(draft ? [draft as Mark] : [])];
+    (m.getSource('marks') as GeoJSONSource).setData({ type: 'FeatureCollection', features: list.map(x => circle(x.lng, x.lat, x.radius)) });
+    (m.getSource('mark-points') as GeoJSONSource).setData({ type: 'FeatureCollection', features: list.map(x => ({ type: 'Feature', properties: { id: x.id ?? '', name: x.name }, geometry: { type: 'Point', coordinates: [x.lng, x.lat] } })) });
+  }, [ready, p.marks, draft]);
 
   // Estados: só se actualiza o "feature-state", sem reconstruir o mapa.
   useEffect(() => {
@@ -111,7 +159,7 @@ export default function MapView(p: Props) {
     const m = map.current; if (!m || !ready) return;
     const vis = (ids: string[], on: boolean) => ids.forEach(i => m.getLayer(i) && m.setLayoutProperty(i, 'visibility', on ? 'visible' : 'none'));
     for (const k of ['districts', 'bairros'] as const) vis([`${k}-fill`, `${k}-line`, `${k}-glow`, `${k}-selected`, `${k}-name`], show[k]);
-    vis(['streets-line', 'streets-glow'], show.streets); vis(['clusters', 'cluster-count', 'pins'], show.companies); vis(['heat'], show.heat); vis(['sat'], show.sat);
+    vis(['streets-line', 'streets-glow'], show.streets); vis(['clusters', 'cluster-count', 'pins'], show.companies); vis(['heat'], show.heat); vis(['marks-fill', 'marks-line', 'marks-dot', 'marks-name'], show.marks); vis(['sat'], show.sat);
     for (const k of ['verified', 'opportunity', 'visited', 'pending'] as const) vis([`flag-${k}`], show[k]);
   }, [ready, show]);
 
@@ -139,17 +187,33 @@ export default function MapView(p: Props) {
     if (!navigator.geolocation) return setMsg('Este dispositivo não dá a localização.');
     navigator.geolocation.getCurrentPosition(pos => { setMsg(''); map.current?.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 17 }); p.pick?.(pos.coords.latitude, pos.coords.longitude); }, () => setMsg('Localização não autorizada ou indisponível.'), { enableHighAccuracy: true, timeout: 15000 });
   };
+  const followMe = () => { if (!tracking) { setFollow(true); setTracking(true); } else if (!follow && me) { setFollow(true); map.current?.easeTo({ center: [me.lng, me.lat] }); } else setTracking(false); };
+  const newMark = () => {
+    const c = me ?? map.current?.getCenter(); if (!c) return;
+    setPanel(false); setShow(s => ({ ...s, marks: true })); setDraft({ name: '', note: '', radius: 100, lat: c.lat, lng: c.lng });
+  };
+  const storeMark = (patch: Partial<Mark>, log: string) => { if (p.saveMark?.(patch, log)) setDraft(undefined); };
   return <div className="mapwrap">
     <div ref={box} className="map" />
     {p.pick && <span className="crosshair" />}
     <div className="maptools">
-      <button type="button" className="btn" onClick={locateMe}>Onde estou</button>
+      {p.pick ? <button type="button" className="btn" onClick={locateMe}>Onde estou</button> : <button type="button" className="btn" aria-pressed={tracking} onClick={followMe}>{!tracking ? 'Seguir-me' : !follow ? 'Centrar em mim' : 'Parar'}</button>}
+      {p.saveMark && <button type="button" className="btn" onClick={newMark}>Marcar zona</button>}
       {!p.pick && <button type="button" className="btn" aria-expanded={panel} onClick={() => setPanel(!panel)}>Camadas</button>}
     </div>
     {panel && <div className="card layers">
-      {toggle('districts', 'Distritos')}{toggle('bairros', 'Bairros')}{toggle('streets', 'Ruas')}{toggle('companies', 'Empresas registadas')}{toggle('verified', 'Empresas verificadas')}{toggle('opportunity', 'Oportunidades')}{toggle('visited', 'Visitas realizadas')}{toggle('pending', 'Visitas pendentes')}{toggle('heat', 'Densidade empresarial')}{toggle('COMPLETED', 'Territórios concluídos')}{toggle('IN_PROGRESS', 'Territórios em expansão')}{toggle('PENDING', 'Territórios com pendências')}{SAT && toggle('sat', 'Satélite')}
+      {toggle('districts', 'Distritos')}{toggle('bairros', 'Bairros')}{toggle('streets', 'Ruas')}{toggle('companies', 'Empresas registadas')}{toggle('verified', 'Empresas verificadas')}{toggle('opportunity', 'Oportunidades')}{toggle('visited', 'Visitas realizadas')}{toggle('pending', 'Visitas pendentes')}{toggle('heat', 'Densidade empresarial')}{toggle('marks', 'Zonas marcadas')}{toggle('COMPLETED', 'Territórios concluídos')}{toggle('IN_PROGRESS', 'Territórios em expansão')}{toggle('PENDING', 'Territórios com pendências')}{SAT && toggle('sat', 'Satélite')}
     </div>}
-    {!p.pick && <div className="card maplegend"><Legend />{!p.layers.districts && <small>Sem polígonos: carregue os limites em Configurações.</small>}</div>}
+    {draft && <form className="card markform stack" onSubmit={e => { e.preventDefault(); storeMark({ ...draft, name: draft.name!.trim() }, `Zona marcada: ${draft.name!.trim()}`); }}>
+      <b>{draft.id ? 'Zona marcada' : me ? 'Marcar onde estou' : 'Marcar o centro do mapa'}</b>
+      <input aria-label="Nome da zona" placeholder="Nome da zona" value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
+      <select aria-label="Raio" value={draft.radius} onChange={e => setDraft({ ...draft, radius: Number(e.target.value) })}>{[50, 100, 250, 500, 1000].map(r => <option key={r} value={r}>Raio de {r} m</option>)}</select>
+      <input aria-label="Nota" placeholder="Nota (opcional)" value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })} />
+      <small>Não entra na expansão nem muda as cores dos territórios.</small>
+      <div className="row wrap"><button className="btn go" disabled={!draft.name?.trim()}>Guardar zona</button><button type="button" className="btn" onClick={() => setDraft(undefined)}>Cancelar</button>
+        {draft.id && <button type="button" className="btn bad" onClick={() => confirm('Remover esta zona?') && storeMark({ id: draft.id, deleted: true }, `Zona removida: ${draft.name}`)}>Remover</button>}</div>
+    </form>}
+    {!p.pick && <div className="card maplegend"><Legend />{!!p.marks?.length && <small><i className="markdot" />Zona marcada</small>}{!p.layers.districts && <small>Sem polígonos: carregue os limites em Configurações.</small>}</div>}
     {msg && <div role="status" className="mapmsg">{msg}</div>}
   </div>;
 }
