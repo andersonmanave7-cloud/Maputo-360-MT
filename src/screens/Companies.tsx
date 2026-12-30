@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Business, DB, SECTORS, SERVICES, SIZES, ORIGINS, STAGES, Stage, Visit } from '../types';
+import { useDeferredValue, useEffect, useState } from 'react';
+import { Business, DB, SECTORS, SERVICES, SIZES, ORIGINS, STAGES, Stage, Visit, VALIDATIONS, POTENTIALS, CHANNELS } from '../types';
 import { DISTRICTS, norm } from '../data/territory';
 import { blankBusiness, districtOf, duplicates, live, now, today, upsert, uid } from '../lib/store';
 import { Layers, locate } from '../lib/geo';
@@ -46,6 +46,7 @@ export function BusinessForm({ db, save, layers, bairros, initial, done }: Ctx &
     <Input label="Pessoa de contacto" value={f.contact} onChange={set('contact')} />
     <Input label="Telefone" inputMode="tel" value={f.phone} onChange={set('phone')} />
     <Input label="WhatsApp" inputMode="tel" value={f.whatsapp} onChange={set('whatsapp')} />
+    <Select label="Estado de validação" value={f.validation} onChange={v => set('validation')(v as Business['validation'])} options={VALIDATIONS} />
     {!more && <button type="button" className="btn" onClick={() => setMore(true)}>Mais campos</button>}
     {more && <>
       <Input label="Nome jurídico" value={f.legalName} onChange={set('legalName')} />
@@ -57,6 +58,8 @@ export function BusinessForm({ db, save, layers, bairros, initial, done }: Ctx &
       <Select label="Dimensão estimada" value={f.size} onChange={set('size')} options={SIZES} placeholder="Desconhecida" />
       <Select label="Origem do contacto" value={f.origin} onChange={set('origin')} options={ORIGINS} />
       <Input label="Responsável pelo levantamento" value={f.surveyor} onChange={set('surveyor')} />
+      <Input label="Responsável comercial" value={f.commercialOwner} onChange={set('commercialOwner')} />
+      <Select label="Potencial comercial" value={f.potential} onChange={set('potential')} options={POTENTIALS} placeholder="Desconhecido" />
       <Field label="Observações"><textarea rows={3} value={f.notes} onChange={e => set('notes')(e.target.value)} /></Field>
       <Field label="Fotografia (só com autorização)"><input type="file" accept="image/*" onChange={e => { photo(e.target.files?.[0]); e.target.value = ''; }} /></Field>
       <div className="row wrap">{f.photos.map((s, i) => <button type="button" key={i} className="thumb" aria-label="Remover fotografia" onClick={() => set('photos')(f.photos.filter((_, j) => j !== i))}><img src={s} alt="" /></button>)}</div>
@@ -70,7 +73,7 @@ export function BusinessForm({ db, save, layers, bairros, initial, done }: Ctx &
 export function BusinessDetail(ctx: Ctx & { id: string; back: () => void }) {
   const { db, save, id, back } = ctx;
   const b = db.businesses.find(x => x.id === id && !x.deleted);
-  const blank = { date: today(), time: '', status: 'realizada' as Visit['status'], responsible: '', result: '', need: '', notes: '', minutes: 0, nextAction: '', nextDate: '' };
+  const blank = { channel: 'Visita', date: today(), time: '', status: 'realizada' as Visit['status'], responsible: '', result: '', need: '', notes: '', minutes: 0, nextAction: '', nextDate: '' };
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(blank);
   const [o, setO] = useState({ service: SERVICES[0], value: '', probability: '30' });
@@ -82,14 +85,14 @@ export function BusinessDetail(ctx: Ctx & { id: string; back: () => void }) {
   const opps = live(db.opportunities).filter(x => x.businessId === id);
   const addVisit = () => {
     let d = upsert(db, 'visits', { ...v, businessId: id });
-    const advance = v.status === 'realizada' && ['Identificada', 'Por visitar'].includes(b.stage);
-    const plan = v.status === 'agendada' && b.stage === 'Identificada';
-    d = patch(advance ? { stage: 'Visitada' } : plan ? { stage: 'Por visitar' } : {}, v.status === 'agendada' ? `Visita agendada para ${v.date}` : `Visita ${v.status} em ${v.date}`, d);
-    if (save(d)) { setV(blank); setMsg('Visita gravada.'); }
+    const visit = v.channel === 'Visita';
+    const next: Stage | '' = !visit ? (b.stage === 'Identificada' ? 'Contactada' : '') : v.status === 'agendada' ? (['Identificada', 'Contactada'].includes(b.stage) ? 'Visita agendada' : '') : ['Identificada', 'Contactada', 'Visita agendada'].includes(b.stage) ? 'Visitada' : '';
+    d = patch(next ? { stage: next } : {}, v.status === 'agendada' ? `${v.channel} agendado para ${v.date}` : `${v.channel} registado em ${v.date}`, d);
+    if (save(d)) { setV(blank); setMsg(visit ? 'Visita gravada.' : 'Contacto gravado.'); }
   };
   const addOpp = () => {
     let d = upsert(db, 'opportunities', { businessId: id, service: o.service, value: +o.value, probability: Math.min(100, Math.max(0, +o.probability || 0)), status: 'aberta', received: 0, createdAt: today() });
-    d = patch({ qualified: true, ...(['Identificada', 'Por visitar', 'Visitada', 'Contactada'].includes(b.stage) ? { stage: 'Interessada' as Stage } : {}) }, 'Oportunidade criada', d);
+    d = patch({ qualified: true, ...(['Identificada', 'Contactada', 'Visita agendada', 'Visitada'].includes(b.stage) ? { stage: 'Oportunidade' as Stage } : {}) }, 'Oportunidade criada', d);
     if (save(d)) { setO({ ...o, value: '' }); setMsg('Oportunidade criada.'); }
   };
   const wa = b.whatsapp.replace(/\D/g, '');
@@ -106,10 +109,12 @@ export function BusinessDetail(ctx: Ctx & { id: string; back: () => void }) {
     </div>
     {b.photos.length > 0 && <div className="row wrap">{b.photos.map((s, i) => <img key={i} className="photo" src={s} alt={`Fotografia de ${b.name}`} />)}</div>}
     <Select label="Estado comercial" value={b.stage} onChange={s => save(patch({ stage: s as Stage }, `Estado: ${b.stage} → ${s}`))} options={STAGES} />
+    <Select label="Estado de validação" value={b.validation} onChange={x => save(patch({ validation: x as Business['validation'] }, `Validação: ${b.validation} → ${x}`))} options={VALIDATIONS} />
     <label className="check"><input type="checkbox" checked={b.qualified} onChange={e => save(patch({ qualified: e.target.checked }, e.target.checked ? 'Marcada como qualificada' : 'Deixou de ser qualificada'))} />Lead qualificado</label>
     {msg && <p role="status" className="ok">{msg}</p>}
-    <h2>Visita</h2>
+    <h2>Visita ou contacto</h2>
     <div className="card stack">
+      <Select label="Canal" value={v.channel} onChange={channel => setV({ ...v, channel })} options={CHANNELS} />
       <Select label="Tipo" value={v.status} onChange={s => setV({ ...v, status: s as Visit['status'] })} options={['realizada', 'agendada']} />
       <div className="row"><Input label="Data" type="date" value={v.date} onChange={date => setV({ ...v, date })} /><Input label="Hora" type="time" value={v.time} onChange={time => setV({ ...v, time })} /></div>
       <Input label="Responsável" value={v.responsible} onChange={responsible => setV({ ...v, responsible })} />
@@ -117,13 +122,13 @@ export function BusinessDetail(ctx: Ctx & { id: string; back: () => void }) {
       <Field label="Observações"><textarea rows={2} value={v.notes} onChange={e => setV({ ...v, notes: e.target.value })} /></Field>
       <Input label="Próxima acção" value={v.nextAction} onChange={nextAction => setV({ ...v, nextAction })} />
       <Input label="Data da próxima acção" type="date" value={v.nextDate} onChange={nextDate => setV({ ...v, nextDate })} />
-      <button className="btn go" disabled={!v.date} onClick={addVisit}>Gravar visita</button>
+      <button className="btn go" disabled={!v.date} onClick={addVisit}>Gravar {v.channel === 'Visita' ? 'visita' : 'contacto'}</button>
     </div>
     {visits.map(x => <div className="card" key={x.id}>
-      <small>{x.date} {x.time} · {x.status}{x.responsible && ` · ${x.responsible}`}</small>
+      <small>{x.channel} · {x.date} {x.time} · {x.status}{x.responsible && ` · ${x.responsible}`}</small>
       <div>{[x.result, x.need, x.notes].filter(Boolean).join(' · ')}</div>
       {x.nextDate && <small>Seguir a {x.nextDate}: {x.nextAction}</small>}
-      {x.status === 'agendada' && <div className="row"><button className="btn" onClick={() => save(patch(['Identificada', 'Por visitar'].includes(b.stage) ? { stage: 'Visitada' } : {}, 'Visita agendada realizada', upsert(db, 'visits', { id: x.id, status: 'realizada' })))}>Marcar realizada</button><button className="btn" onClick={() => save(upsert(db, 'visits', { id: x.id, status: 'cancelada' }))}>Cancelar</button></div>}
+      {x.status === 'agendada' && <div className="row"><button className="btn" onClick={() => save(patch(['Identificada', 'Contactada', 'Visita agendada'].includes(b.stage) ? { stage: 'Visitada' } : {}, 'Visita agendada realizada', upsert(db, 'visits', { id: x.id, status: 'realizada' })))}>Marcar realizada</button><button className="btn" onClick={() => save(upsert(db, 'visits', { id: x.id, status: 'cancelada' }))}>Cancelar</button></div>}
     </div>)}
     <h2>Oportunidades</h2>
     <div className="card stack">
@@ -146,20 +151,23 @@ export function BusinessDetail(ctx: Ctx & { id: string; back: () => void }) {
 export function Companies({ db, open, initial }: Ctx & { initial?: { district?: string; bairro?: string; street?: string } }) {
   const [q, setQ] = useState(initial?.street || '');
   const [sector, setSector] = useState(''); const [stage, setStage] = useState('');
+  const [validation, setValidation] = useState('');
   const [district, setDistrict] = useState(initial?.district || ''); const [bairro, setBairro] = useState(initial?.bairro || '');
   const [archived, setArchived] = useState(false);
+  const term = useDeferredValue(q);
   const all = live(db.businesses).filter(b => b.archived === archived);
-  const list = all.filter(b => (!sector || b.sector === sector) && (!stage || b.stage === stage) && (!district || b.district === district) && (!bairro || b.bairro === bairro) && norm(`${b.name} ${b.legalName} ${b.street} ${b.bairro} ${b.contact} ${b.phone}`).includes(norm(q)));
+  const list = all.filter(b => (!sector || b.sector === sector) && (!stage || b.stage === stage) && (!validation || b.validation === validation) && (!district || b.district === district) && (!bairro || b.bairro === bairro) && norm(`${b.name} ${b.legalName} ${b.street} ${b.bairro} ${b.contact} ${b.phone}`).includes(norm(term)));
   return <div className="stack">
     <h1>Empresas</h1>
     <input type="search" aria-label="Pesquisar empresas" placeholder="Nome, rua, contacto ou telefone" value={q} onChange={e => setQ(e.target.value)} />
     <Select value={district} onChange={v => { setDistrict(v); setBairro(''); }} options={DISTRICTS.map(d => d.name)} placeholder="Todos os distritos" />
     <Select value={sector} onChange={setSector} options={SECTORS} placeholder="Todos os sectores" />
     <Select value={stage} onChange={setStage} options={STAGES} placeholder="Todos os estados" />
+    <Select value={validation} onChange={setValidation} options={VALIDATIONS} placeholder="Todas as validações" />
     {bairro && <button className="btn" onClick={() => setBairro('')}>Bairro: {bairro} ✕</button>}
     <label className="check"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} />Ver arquivo</label>
     <p className="hint">{list.length} de {all.length} registos</p>
     {!all.length && <p className="card hint">{archived ? 'Arquivo vazio.' : 'Ainda não há empresas. Comece em Registar.'}</p>}
-    {list.slice(0, 300).map(b => <button key={b.id} className="card item" onClick={() => open(b.id)}><i style={{ background: stageColor(b.stage) }} /><span><b>{b.name}</b><small>{[b.bairro, b.sector, b.stage].join(' · ')}</small></span></button>)}
+    {list.slice(0, 300).map(b => <button key={b.id} className="card item" onClick={() => open(b.id)}><i style={{ background: stageColor(b.stage) }} /><span><b>{b.name}</b><small>{[b.bairro, b.sector, b.stage, b.validation].join(' · ')}</small></span></button>)}
   </div>;
 }

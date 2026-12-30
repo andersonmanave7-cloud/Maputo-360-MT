@@ -1,4 +1,4 @@
-import { Business, DB, Stage, STAGES, COLLECTIONS, Collection } from '../types';
+import { Business, DB, Stage, STAGES, Collection } from '../types';
 import { DISTRICTS, norm } from '../data/territory';
 
 /** Mesma chave da versão anterior: os registos existentes são lidos e convertidos. */
@@ -6,27 +6,29 @@ export const KEY = 'm360.db.v1';
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const now = () => new Date().toISOString();
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(new Date());
-export const empty = (): DB => ({ version: 2, businesses: [], visits: [], opportunities: [], expenses: [], extraBairros: [], log: [] });
+export const empty = (): DB => ({ version: 2, businesses: [], visits: [], opportunities: [], expenses: [], territories: [], tasks: [], surveys: [], criteria: [], extraBairros: [], log: [] });
 
-const OLD: Record<string, Stage> = { 'Identificado': 'Identificada', 'Por contactar': 'Por visitar', 'Contactado': 'Contactada', 'Qualificado': 'Interessada', 'Reunião marcada': 'Interessada', 'Proposta enviada': 'Em negociação', 'Negociação': 'Em negociação', 'Conquistado': 'Cliente', 'Perdido': 'Perdida' };
+const OLD: Record<string, Stage> = { 'Identificado': 'Identificada', 'Por contactar': 'Identificada', 'Por visitar': 'Identificada', 'Contactado': 'Contactada', 'Qualificado': 'Oportunidade', 'Interessada': 'Oportunidade', 'Reunião marcada': 'Visita agendada', 'Proposta enviada': 'Proposta', 'Em negociação': 'Negociação', 'Conquistado': 'Cliente', 'Perdido': 'Perdida' };
 export const districtOf = (bairro: string) => DISTRICTS.find(d => d.bairros.includes(bairro))?.name ?? '';
 export const blankBusiness = (): Business => ({
   id: '', updatedAt: '', name: '', legalName: '', sector: '', subsector: '', district: '', bairro: '', street: '', lat: null, lng: null,
-  phone: '', whatsapp: '', email: '', website: '', social: '', contact: '', role: '', size: '', origin: 'Observado no terreno', surveyor: '', notes: '',
+  phone: '', whatsapp: '', email: '', website: '', social: '', contact: '', role: '', size: '', origin: 'Observado no terreno', surveyor: '', notes: '', commercialOwner: '', validation: 'Identificada', potential: '',
   stage: 'Identificada', qualified: false, archived: false, createdAt: '', photos: [], history: [],
 });
 
 export function parse(text: string): DB {
   const raw = JSON.parse(text);
-  if ((raw?.version !== 1 && raw?.version !== 2) || !COLLECTIONS.every(k => Array.isArray(raw[k]))) throw new Error('Isto não é uma cópia do Maputo 360.');
+  if ((raw?.version !== 1 && raw?.version !== 2) || !['businesses', 'visits', 'opportunities', 'expenses'].every(k => Array.isArray(raw[k]))) throw new Error('Isto não é uma cópia do Maputo 360.');
   if (!raw.businesses.every((b: any) => typeof b.id === 'string' && typeof b.name === 'string')) throw new Error('A cópia tem empresas incompletas.');
   const stamp = (r: any) => ({ ...r, updatedAt: r.updatedAt || r.createdAt || now() });
   return {
     ...empty(), ...raw, version: 2,
     businesses: raw.businesses.map((b: any) => stamp({ ...blankBusiness(), ...b, stage: STAGES.includes(b.stage) ? b.stage : OLD[b.stage] ?? 'Identificada', district: b.district && b.district !== 'Por classificar' ? b.district : districtOf(b.bairro) })),
-    visits: raw.visits.map((v: any) => stamp({ time: '', status: 'realizada', responsible: '', result: '', need: '', notes: '', minutes: 0, nextAction: '', nextDate: '', ...v })),
+    visits: raw.visits.map((v: any) => stamp({ channel: 'Visita', time: '', status: 'realizada', responsible: '', result: '', need: '', notes: '', minutes: 0, nextAction: '', nextDate: '', ...v })),
     opportunities: raw.opportunities.map(stamp),
     expenses: raw.expenses.map((e: any) => stamp({ district: districtOf(e.bairro), visitId: '', responsible: '', note: '', ...e })),
+    territories: (raw.territories || []).map(stamp), tasks: (raw.tasks || []).map(stamp), surveys: (raw.surveys || []).map(stamp), criteria: (raw.criteria || []).map(stamp),
+    extraBairros: (raw.extraBairros || []).map(stamp),
   };
 }
 export function load(): { db: DB; error: string } {

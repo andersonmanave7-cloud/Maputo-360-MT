@@ -10,4 +10,7 @@
 | Supabase real: login e sincronização | **Não testado** (sem projecto ligado) |
 | GPS num telemóvel físico | **Não testado** |
 
+| Cores do território (leitura dos pixels do mapa): azul ao seleccionar, cor anterior restaurada, amarelo ao iniciar, vermelho com pendência crítica, verde só após validação, persistência (polígonos de teste) | Passou nos 3 ecrãs |
+| Importação CSV | Passou |
+
 O fluxo cobre: leitura de dados antigos, importação de limites, atribuição automática de bairro, registo, visita, oportunidade, conversão, bloqueio de duplicado, custo, pesquisa, ruas, arquivo, persistência e exportação.

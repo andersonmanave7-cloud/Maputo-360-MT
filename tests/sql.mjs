@@ -32,11 +32,16 @@ await as(a); assert.equal((await db.query('delete from businesses returning id')
 assert.equal((await db.query('select * from activity_logs')).rows.length, 0); await assert.rejects(db.query(`insert into activity_logs(organization_id,table_name,record_id,action) values ('${o1}','x','1','y')`)); ok('auditoria não é legível nem editável pelo operador');
 await db.exec('reset role'); assert.ok((await db.query('select * from activity_logs')).rows.length >= 1); ok('operações ficam registadas');
 await db.exec('set role anon'); await assert.rejects(db.query('select * from businesses')); ok('anónimo sem acesso');
+await as(a);
+const op = v => db.query(`insert into territorial_operations(id,organization_id,district,started_at,validated_at) values ('d:KPF',$1,'KaMpfumu',now(),${v}) on conflict (organization_id,id) do update set validated_at=excluded.validated_at, updated_at=now()`, [o1]);
+await op('null'); await assert.rejects(op('now()')); ok('operador inicia expansão mas não valida');
+await db.exec('reset role'); await db.exec(`update profiles set role='director' where id='${a}'`); await as(a); await op('now()'); ok('director valida');
+await as(b); assert.equal((await db.query('select * from territorial_operations')).rows.length, 0); ok('estados territoriais isolados por organização');
 // Os campos enviados pela sincronização têm de existir como colunas.
 await db.exec('reset role');
 const types = readFileSync(new URL('../src/types.ts', import.meta.url), 'utf8').replace(/\{ at: string; text: string \}\[\]/g, 'x');
 const fields = name => [...types.match(new RegExp(`interface ${name} extends Base \\{([\\s\\S]*?)\\n?\\}`))[1].replace(/\{[^}]*\}\[\]/g, 'x').matchAll(/(\w+)\s*:/g)].map(m => m[1]);
-for (const [type, table] of [['Business', 'businesses'], ['Visit', 'business_visits'], ['Opportunity', 'sales_opportunities'], ['Expense', 'prospecting_costs']]) {
+for (const [type, table] of [['Business', 'businesses'], ['Visit', 'business_visits'], ['Opportunity', 'sales_opportunities'], ['Expense', 'prospecting_costs'], ['Territory', 'territorial_operations'], ['Task', 'territorial_tasks'], ['Survey', 'territory_surveys'], ['Criteria', 'territorial_criteria'], ['ExtraBairro', 'custom_neighborhoods']]) {
   const cols = new Set((await db.query('select column_name c from information_schema.columns where table_name=$1', [table])).rows.map(x => x.c));
   const missing = ['id', 'updatedAt', 'deleted', ...fields(type)].map(f => f.replace(/[A-Z]/g, c => '_' + c.toLowerCase())).filter(c => !cols.has(c));
   assert.deepEqual(missing, [], table);

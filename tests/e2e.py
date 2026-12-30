@@ -1,11 +1,39 @@
 """Fluxos principais num navegador real. Os serviços externos são substituídos por respostas de TESTE (não são dados reais)."""
-import json, subprocess, time, sys, os
+import json, subprocess, time, sys, os, io, colorsys
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 URL = 'http://localhost:4173'
 STYLE = {"version": 8, "sources": {}, "layers": [{"id": "bg", "type": "background", "paint": {"background-color": "#0d1218"}}]}
-BOX = [[[32.55, -25.99], [32.62, -25.99], [32.62, -25.92], [32.55, -25.92], [32.55, -25.99]]]
-poly = lambda n: {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"NOME": n}, "geometry": {"type": "Polygon", "coordinates": BOX}}]}
+box = lambda w, s, e, n: [[[w, s], [e, s], [e, n], [w, n], [w, s]]]
+poly = lambda n, ring: {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"NOME": n}, "geometry": {"type": "Polygon", "coordinates": ring}}]}
+DBOX, BBOX = box(32.55, -25.99, 32.62, -25.92), box(32.565, -25.965, 32.595, -25.935)
+COLORS = {'azul': '#2878E8', 'cinzento': '#64748B', 'amarelo': '#E9A321', 'verde': '#16A36A', 'vermelho': '#DC4242'}
+HIDE = '.panel,.search,.maptools,.maplegend,.mapmsg,.maplibregl-control-container,.bottom{visibility:hidden!important}'
+
+def painted(page, name, shot):
+    """Fracção dos pixels do mapa (sem a interface por cima) com cada cor territorial."""
+    time.sleep(2.2)
+    tag = page.add_style_tag(content=HIDE); time.sleep(0.3)
+    el = page.locator('.map')
+    raw = el.screenshot(); tag.evaluate('e => e.remove()')
+    open(f'tests/shots/{name}-{shot}.png', 'wb').write(raw)
+    img = Image.open(io.BytesIO(raw)).convert('RGB').resize((200, 200))
+    out = {}
+    for k, hexa in COLORS.items():
+        h = colorsys.rgb_to_hsv(*[int(hexa[i:i+2], 16) / 255 for i in (1, 3, 5)])[0]
+        n = 0
+        for r, g, b in img.get_flattened_data():
+            hh, sat, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+            if k == 'cinzento': n += 0.15 < sat < 0.50 and 0.55 < hh < 0.65 and v > 0.12
+            else: n += sat > 0.5 and v > 0.25 and min(abs(hh - h), 1 - abs(hh - h)) < 0.035
+        out[k] = n / 40000
+    return out
+
+def expect(page, name, shot, colour):
+    got = painted(page, name, shot)
+    best = max(got, key=got.get)
+    assert best == colour and got[colour] > 0.04, f'{shot}: esperava {colour}, mapa tem {got}'
 OSM = {"elements": [{"tags": {"name": "Rua de Teste"}, "geometry": [{"lat": -25.95, "lon": 32.58}, {"lat": -25.951, "lon": 32.581}]}]}
 server = subprocess.Popen(['npx', 'vite', 'preview', '--port', '4173', '--strictPort'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 os.makedirs('tests/shots', exist_ok=True)
@@ -18,6 +46,7 @@ def run(p, engine, name, opts):
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.route('**/tiles.openfreemap.org/**', lambda r: r.fulfill(json=STYLE) if r.request.url.endswith('/styles/dark') else r.fulfill(status=204))
     page.route('**/overpass-api.de/**', lambda r: r.fulfill(json=OSM))
+    page.route('**/mozgis.gov.mz/**', lambda r: r.abort())
     page.on('dialog', lambda d: d.accept())
     old = {"version": 1, "businesses": [{"id": "old1", "name": "Registo Antigo", "sector": "Comércio", "bairro": "Coop", "district": "KaMpfumu", "street": "", "contact": "", "phone": "", "lat": None, "lng": None, "stage": "Identificado", "qualified": False, "createdAt": "2026-12-01T10:00:00Z"}], "visits": [], "opportunities": [], "expenses": []}
     page.add_init_script(f"if(!sessionStorage.s){{localStorage.setItem('m360.db.v1', JSON.stringify({json.dumps(old, ensure_ascii=False)}).replace('null','null'));sessionStorage.s=1}}")
@@ -33,8 +62,8 @@ def run(p, engine, name, opts):
     # importar limites (ficheiro de teste)
     more('Configurações')
     inputs = page.locator('input[type=file]')
-    inputs.nth(0).set_input_files(files=[{"name": "d.geojson", "mimeType": "application/json", "buffer": json.dumps(poly('KaMpfumu')).encode()}]); page.get_by_text('1 elementos importados').wait_for()
-    inputs.nth(1).set_input_files(files=[{"name": "b.geojson", "mimeType": "application/json", "buffer": json.dumps(poly('Central A')).encode()}]); page.get_by_text('d.geojson').wait_for(); page.get_by_text('b.geojson').wait_for()
+    inputs.nth(0).set_input_files(files=[{"name": "d.geojson", "mimeType": "application/json", "buffer": json.dumps(poly('KaMpfumu', DBOX)).encode()}]); page.get_by_text('1 elementos importados').wait_for()
+    inputs.nth(1).set_input_files(files=[{"name": "b.geojson", "mimeType": "application/json", "buffer": json.dumps(poly('Central A', BBOX)).encode()}]); page.get_by_text('d.geojson').wait_for(); page.get_by_text('b.geojson').wait_for()
     # registar: coordenadas atribuem distrito e bairro
     nav('Registar')
     page.get_by_label('Ou cole coordenadas').fill('-25.9500, 32.5800')
@@ -46,7 +75,7 @@ def run(p, engine, name, opts):
     page.get_by_label('Resultado').fill('Interessado'); page.get_by_role('button', name='Gravar visita').click()
     assert page.get_by_label('Estado comercial').input_value() == 'Visitada'
     page.get_by_label('Valor potencial (MZN)').fill('10000'); page.get_by_role('button', name='Criar oportunidade').click()
-    assert page.get_by_label('Estado comercial').input_value() == 'Interessada'
+    assert page.get_by_label('Estado comercial').input_value() == 'Oportunidade'
     page.get_by_label('Situação').select_option('ganha')
     assert page.get_by_label('Estado comercial').input_value() == 'Cliente'
     page.screenshot(path=f'tests/shots/{name}-ficha.png', full_page=True)
@@ -67,13 +96,66 @@ def run(p, engine, name, opts):
         nav('Mapa'); page.get_by_label('Pesquisa geográfica').fill('Loja'); page.locator('.results button').first.click(); time.sleep(2.5)
         more('Ruas'); page.get_by_role('button', name='Importar ruas').click()
     page.get_by_text('Rua de Teste').first.wait_for()
+    # --- critério de aceitação: cores do território ---
+    chip = lambda: (nav('Mapa'), page.locator('.chips button', has_text='KaMpfumu').click())
+    close = lambda: page.get_by_role('button', name='Fechar painel').click()
+    panel = page.locator('.panel')
+    chip(); expect(page, name, '1-seleccionado', 'azul')
+    close(); expect(page, name, '2-restaurado', 'cinzento')
+    chip(); panel.get_by_role('button', name='Iniciar expansão').click()
+    expect(page, name, '3-azul-em-curso', 'azul')
+    close(); expect(page, name, '4-amarelo', 'amarelo')
+    chip(); panel.get_by_label('Descrição').fill('Falta validação de teste'); panel.get_by_role('button', name='Marcar pendência').click()
+    close(); expect(page, name, '5-vermelho', 'vermelho')
+    chip(); assert panel.get_by_role('button', name='Validar conclusão').is_disabled()
+    panel.get_by_role('button', name='Resolver').click()
+    close(); expect(page, name, '6-volta-amarelo', 'amarelo')
+    # bairro: só conclui com critérios cumpridos e validação
+    chip(); panel.locator('button.item', has_text='Central A').click()
+    panel.get_by_role('button', name='Iniciar expansão').click()
+    assert panel.get_by_role('button', name='Validar conclusão').is_disabled()
+    panel.get_by_role('button', name='Ver empresas').click(); page.get_by_text('Loja Teste').click()
+    page.get_by_label('Validação').select_option('Verificada')
+    more('Ruas'); page.locator('.page .card', has_text='Rua de Teste').locator('select').select_option('Levantada')
+    # os restantes registos de Central A têm de ser visitados e verificados (há só a Loja Teste)
+    nav('Mapa'); page.get_by_label('Pesquisa geográfica').fill('Central A'); page.locator('.results button', has_text='Bairro').click()
+    panel.get_by_role('button', name='Validar conclusão').click()
+    close(); time.sleep(0.3)
+    # distrito: os outros bairros são preenchidos com registos de TESTE para chegar à conclusão
+    page.evaluate("""() => {
+      const db = JSON.parse(localStorage.getItem('m360.db.v1')), t = new Date().toISOString();
+      const loja = db.businesses.find(b => b.name === 'Loja Teste'), visit = db.visits[0];
+      const bairros = ['Alto Maé A','Alto Maé B','Central A','Central B','Central C','Coop','Malhangalene A','Malhangalene B','Polana Cimento A','Polana Cimento B','Sommerschield'];
+      db.businesses = db.businesses.filter(b => b.id !== 'old1');
+      for (const b of bairros.filter(b => b !== 'Central A')) {
+        db.businesses.push({...loja, id: 'e' + b, name: 'Teste ' + b, bairro: b, lat: null, lng: null});
+        db.visits.push({...visit, id: 'v' + b, businessId: 'e' + b});
+        db.surveys.push({id: 's' + b, name: 'Rua ' + b, district: 'KaMpfumu', bairro: b, survey: 'Levantada', updatedAt: t});
+        db.territories.push({id: 'b:' + db.territories[0].id.split(':')[1] + ':' + b, district: 'KaMpfumu', bairro: b, startedAt: t, suspended: false, responsible: 'Teste', validatedAt: t, validatedBy: 'Teste', updatedAt: t});
+      }
+      localStorage.setItem('m360.db.v1', JSON.stringify(db));
+    }""")
+    page.reload(); page.wait_for_selector('.map canvas'); time.sleep(1.5)
+    chip()
+    if panel.get_by_role('button', name='Validar conclusão').is_disabled(): raise AssertionError('distrito não ficou pronto: ' + panel.inner_text()[:600])
+    panel.get_by_role('button', name='Validar conclusão').click()
+    panel.screenshot(path=f'tests/shots/{name}-operacao.png')
+    close(); expect(page, name, '7-verde', 'verde')
+    chip(); expect(page, name, '8-verde-seleccionado-azul', 'azul')
+    close(); page.reload(); page.wait_for_selector('.map canvas'); time.sleep(1.5); chip(); close()
+    expect(page, name, '9-verde-persistiu', 'verde')
+    more('Expansão'); page.screenshot(path=f'tests/shots/{name}-expansao.png')
+    # importação CSV
+    more('Configurações')
+    page.locator('input[type=file][accept*=csv]').set_input_files(files=[{"name": "e.csv", "mimeType": "text/csv", "buffer": "Nome;Bairro;Sector\nCSV Teste;Coop;Comércio\n;Coop;Comércio\n".encode()}])
+    page.get_by_text('Importação concluída: 1 novas, 0 duplicadas e 1 inválidas').wait_for()
     # persistência após recarregar, arquivo, exportação
     page.reload(); nav('Empresas'); page.get_by_text('Loja Teste').click(); page.get_by_role('button', name='Arquivar empresa').click(); nav('Empresas')
     assert page.locator('.item', has_text='Loja Teste').count() == 0
     more('Visão geral'); page.screenshot(path=f'tests/shots/{name}-geral.png')
     more('Configurações')
     with page.expect_download() as dl: page.get_by_role('button', name='Exportar cópia').click()
-    data = json.load(open(dl.value.path())); assert data['version'] == 2 and len(data['businesses']) == 2
+    data = json.load(open(dl.value.path())); assert data['version'] == 2 and len(data['businesses']) == 12, len(data['businesses'])
     for label in ['Distritos', 'Bairros', 'Relatórios', 'Oportunidades']: more(label); page.get_by_role('heading', name=label if label != 'Oportunidades' else 'Oportunidades', level=1).wait_for()
     nav('Prospecção')
     overflow = page.evaluate('document.documentElement.scrollWidth - window.innerWidth'); assert overflow <= 0, overflow
@@ -83,12 +165,13 @@ def run(p, engine, name, opts):
 with sync_playwright() as p:
     time.sleep(2)
     cases = [('chromium', 'android', p.devices['Pixel 7']), ('chromium', 'iphone-tamanho', {**p.devices['iPhone 13'], }), ('chromium', 'desktop', {'viewport': {'width': 1366, 'height': 820}}), ('webkit', 'safari-iphone', p.devices['iPhone 13']), ('webkit', 'safari-desktop', {'viewport': {'width': 1366, 'height': 820}})]
+    cases = [c for c in cases if c[1] in (sys.argv[1:] or [x[1] for x in cases])]
     for engine, name, opts in cases:
         opts = {k: v for k, v in opts.items() if k != 'default_browser_type'}
         try: run(p, engine, name, opts); print('PASSOU', name)
         except Exception as e:
             msg = str(e).split('\n')[0][:220]
             if "Executable doesn't exist" in str(e): print('NAO TESTADO', name, '(motor não instalado)')
-            else: failures += 1; print('FALHOU', name, repr(msg), type(e).__name__)
+            else: failures += 1; print('FALHOU', name, repr(msg), type(e).__name__); __import__('traceback').print_exc(limit=-4)
 os.killpg(server.pid, 15)
 sys.exit(failures)

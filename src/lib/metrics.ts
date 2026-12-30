@@ -5,14 +5,14 @@ const sum = (l: number[]) => l.reduce((a, b) => a + b, 0);
 const div = (a: number, b: number) => (b > 0 ? a / b : null);
 export const mzn = (n: number | null) => (n === null ? null : new Intl.NumberFormat('pt-MZ', { maximumFractionDigits: 0 }).format(n) + ' MZN');
 export const pct = (n: number | null) => (n === null ? null : n.toFixed(1) + '%');
-export const stageColor = (s: Stage) => (s === 'Cliente' ? '#72B99A' : s === 'Perdida' || s === 'Inactiva' ? '#D86F75' : s === 'Identificada' || s === 'Por visitar' ? '#8a9aa8' : s === 'Em negociação' ? '#D9AD59' : '#3d9bff');
+export const stageColor = (s: Stage) => (s === 'Cliente' ? '#72B99A' : s === 'Perdida' || s === 'Inactiva' ? '#D86F75' : s === 'Identificada' ? '#8a9aa8' : s === 'Negociação' || s === 'Proposta' || s === 'Oportunidade' ? '#D9AD59' : '#3d9bff');
 export const active = (db: DB) => live(db.businesses).filter(b => !b.archived);
 
 export function metrics(db: DB, filter?: { district?: string; bairro?: string }) {
   const ok = (x: { district: string; bairro: string }) => (!filter?.district || x.district === filter.district) && (!filter?.bairro || x.bairro === filter.bairro);
   const companies = active(db).filter(ok);
   const ids = new Set(companies.map(b => b.id));
-  const visits = live(db.visits).filter(v => ids.has(v.businessId) && v.status === 'realizada');
+  const visits = live(db.visits).filter(v => ids.has(v.businessId) && v.status === 'realizada' && v.channel === 'Visita');
   const opps = live(db.opportunities).filter(o => ids.has(o.businessId));
   const expenses = live(db.expenses).filter(ok);
   const cost = sum(expenses.map(e => e.amount));
@@ -39,7 +39,7 @@ export function monthly(db: DB, district?: string) {
   const m: Record<string, { companies: number; visits: number }> = {};
   const add = (date: string, k: 'companies' | 'visits') => { const key = date.slice(0, 7); (m[key] ||= { companies: 0, visits: 0 })[k]++; };
   active(db).filter(b => ids.has(b.id)).forEach((b: Business) => add(b.createdAt || b.updatedAt, 'companies'));
-  live(db.visits).filter(v => ids.has(v.businessId) && v.status === 'realizada').forEach(v => add(v.date, 'visits'));
+  live(db.visits).filter(v => ids.has(v.businessId) && v.status === 'realizada' && v.channel === 'Visita').forEach(v => add(v.date, 'visits'));
   return Object.entries(m).sort().slice(-12);
 }
 export const WEIGHTS = { density: ['Empresas identificadas', 20], opportunities: ['Oportunidades abertas', 20], potential: ['Valor esperado', 20], contacts: ['Contactos com telefone', 10], access: ['Baixo custo por visita', 15], gap: ['Empresas por visitar', 15] } as const;

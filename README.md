@@ -8,6 +8,10 @@ Inteligência territorial e prospecção comercial. React + TypeScript + Vite + 
     npm run test:sql  # migrations + permissões, numa base local
     npm run build && npm run test:e2e   # requer Python com Playwright
 
+## Estados territoriais
+Azul: seleccionado (só visual). Cinzento: não iniciado. Amarelo: em expansão. Verde: critérios cumpridos **e** validação. Vermelho: pendência crítica aberta.
+Um bairro conclui com empresas registadas, ruas levantadas, visitas, verificações e sem tarefas abertas (limites configuráveis em Expansão). Um distrito conclui quando todos os seus bairros estão validados. Regras em `src/lib/expansion.ts`.
+
 ## Publicar na Vercel
 O projecto `maputo-360-mt` já está ligado a este repositório; `vercel.json` define o build. Um push num ramo cria uma pré-visualização; juntar ao `main` publica.
 

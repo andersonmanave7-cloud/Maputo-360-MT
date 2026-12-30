@@ -39,20 +39,59 @@ export function matchPolygons(id: 'districts' | 'bairros', fc: FeatureCollection
   return { data: { type: 'FeatureCollection', features }, source, importedAt: new Date().toISOString(), unmatched };
 }
 export async function fetchMozgis(id: 'districts' | 'bairros'): Promise<Layer> {
-  const meta = await (await fetch(`${MOZGIS}?f=json`)).json();
+  const meta = await (await request(`${MOZGIS}?f=json`)).json();
   const want = id === 'districts' ? /distrit/i : /bairro|localidade/i;
   const layer = (meta.layers || []).find((l: any) => want.test(l.name));
   if (!layer) throw new Error('O serviço MozGIS não tem uma camada com esse nome. Importe um ficheiro GeoJSON.');
   const where = encodeURIComponent('1=1');
   const features: Feature[] = [];
   for (let offset = 0; offset < 20000;) {
-    const geo = await (await fetch(`${MOZGIS}/${layer.id}/query?where=${where}&outFields=*&returnGeometry=true&outSR=4326&geometry=32.4,-26.2,33.05,-25.75&geometryType=esriGeometryEnvelope&inSR=4326&resultOffset=${offset}&f=geojson`)).json();
+    const geo = await (await request(`${MOZGIS}/${layer.id}/query?where=${where}&outFields=*&returnGeometry=true&outSR=4326&geometry=32.4,-26.2,33.05,-25.75&geometryType=esriGeometryEnvelope&inSR=4326&resultOffset=${offset}&f=geojson`)).json();
     if (!geo.features) throw new Error('Resposta inválida do MozGIS.');
     features.push(...geo.features);
     if (!geo.features.length || !(geo.exceededTransferLimit || geo.properties?.exceededTransferLimit)) break;
     offset += geo.features.length;
   }
   return matchPolygons(id, { type: 'FeatureCollection', features }, `INE/MozGIS — ${layer.name} (Censo 2017)`);
+}
+/** Junta os troços de uma relação OSM em anéis fechados. Anéis incompletos são descartados. */
+function rings(ways: Position[][]): Position[][] {
+  const left = ways.filter(w => w.length > 1).map(w => [...w]); const out: Position[][] = [];
+  const same = (a: Position, b: Position) => a[0] === b[0] && a[1] === b[1];
+  while (left.length) {
+    const ring = left.shift()!;
+    while (!same(ring[0], ring[ring.length - 1])) {
+      const end = ring[ring.length - 1]; const i = left.findIndex(w => same(w[0], end) || same(w[w.length - 1], end));
+      if (i < 0) break;
+      const w = left.splice(i, 1)[0]; if (!same(w[0], end)) w.reverse(); ring.push(...w.slice(1));
+    }
+    if (ring.length > 3 && same(ring[0], ring[ring.length - 1])) out.push(ring);
+  }
+  return out;
+}
+export async function fetchOsmBoundaries(id: 'districts' | 'bairros'): Promise<Layer> {
+  const names = (id === 'districts' ? [...DISTRICTS.map(d => d.name), 'KaMpfumo'] : DISTRICTS.flatMap(d => d.bairros)).map(n => n.replace(/[.]/g, '\\\\.')).join('|');
+  const q = `[out:json][timeout:60];relation["boundary"="administrative"]["name"~"(${names})",i](-26.2,32.4,-25.75,33.1);out geom;`;
+  const res = await request('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) }, 70000);
+  const json = await res.json();
+  const features: Feature[] = (json.elements || []).flatMap((r: any) => {
+    const ways = (role: string) => (r.members || []).filter((m: any) => m.type === 'way' && m.geometry && (m.role || 'outer') === role).map((m: any) => m.geometry.map((p: any) => [p.lon, p.lat]));
+    const outer = rings(ways('outer')), inner = rings(ways('inner'));
+    if (!outer.length) return [];
+    return [{ type: 'Feature', properties: { name: r.tags?.name }, geometry: { type: 'MultiPolygon', coordinates: outer.map(o => [o, ...inner.filter(h => inRing(h[0], o))]) } }];
+  });
+  return matchPolygons(id, { type: 'FeatureCollection', features }, '© OpenStreetMap contributors (ODbL)');
+}
+/** Pedido com limite de tempo e uma segunda tentativa. */
+export async function request(url: string, init: RequestInit = {}, timeout = 25000): Promise<Response> {
+  let last: Error = new Error('Serviço indisponível.');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), timeout);
+    try { const r = await fetch(url, { ...init, signal: ac.signal }); if (r.ok) return r; last = new Error(`O serviço respondeu ${r.status}. Tente daqui a um minuto.`); }
+    catch { last = new Error('O serviço não respondeu. Verifique a internet ou importe um ficheiro GeoJSON.'); }
+    finally { clearTimeout(t); }
+  }
+  throw last;
 }
 function inRing([x, y]: Position, ring: Position[]) {
   let inside = false;
@@ -95,8 +134,7 @@ export async function fetchStreets(bbox: [number, number, number, number], layer
   const [w, s, e, n] = bbox;
   if ((e - w) * (n - s) > 0.004) throw new Error('Área demasiado grande. Aproxime o mapa a um ou dois bairros.');
   const q = `[out:json][timeout:40];way["highway"]["name"](${s},${w},${n},${e});out geom;`;
-  const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
-  if (!res.ok) throw new Error(`O serviço OpenStreetMap respondeu ${res.status}. Tente daqui a um minuto.`);
+  const res = await request('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) }, 50000);
   const json = await res.json();
   const lines = (json.elements || []).filter((x: any) => x.geometry && x.tags?.name).map((x: any) => ({ name: x.tags.name as string, coords: x.geometry.map((p: any) => [p.lon, p.lat]) }));
   if (!lines.length) throw new Error('Não há ruas com nome nesta área no OpenStreetMap.');

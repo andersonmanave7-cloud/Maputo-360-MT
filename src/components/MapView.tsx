@@ -4,13 +4,17 @@ import type { FeatureCollection, Feature } from 'geojson';
 import { Business } from '../types';
 import { CITY_CENTER, DISTRICTS, norm } from '../data/territory';
 import { Layers, bounds } from '../lib/geo';
+import { SELECTED, STATUS, Status } from '../lib/expansion';
+import { Legend } from '../screens/Expansion';
 import { stageColor } from '../lib/metrics';
 
+export interface Flags { verified: boolean; opportunity: boolean; visited: boolean; pending: boolean }
 export interface Focus { district?: string; bairro?: string; street?: string; point?: [number, number]; n: number }
-interface Props { businesses: Business[]; layers: Layers; focus?: Focus; onOpen?: (id: string) => void; onSelect?: (s: { district?: string; bairro?: string; street?: string }) => void; pick?: (lat: number, lng: number) => void; start?: [number, number]; onView?: (bbox: [number, number, number, number]) => void }
+interface Props { statuses?: { districts: Record<string, Status>; bairros: Record<string, Status> }; flags?: Record<string, Flags>; surveys?: Record<string, string>; selected?: { district?: string; bairro?: string }; businesses: Business[]; layers: Layers; focus?: Focus; onOpen?: (id: string) => void; onSelect?: (s: { district?: string; bairro?: string; street?: string }) => void; pick?: (lat: number, lng: number) => void; start?: [number, number]; onView?: (bbox: [number, number, number, number]) => void }
 
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const SAT = import.meta.env.VITE_SATELLITE_TILES as string | undefined;
+const statusColor: any = ['match', ['coalesce', ['feature-state', 'status'], 'NOT_STARTED'], 'IN_PROGRESS', STATUS.IN_PROGRESS.color, 'COMPLETED', STATUS.COMPLETED.color, 'PENDING', STATUS.PENDING.color, STATUS.NOT_STARTED.color];
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 export default function MapView(p: Props) {
@@ -20,7 +24,7 @@ export default function MapView(p: Props) {
   const [ready, setReady] = useState(false);
   const [msg, setMsg] = useState('A carregar o mapa…');
   const [panel, setPanel] = useState(false);
-  const [show, setShow] = useState({ districts: true, bairros: true, streets: true, companies: true, heat: false, sat: false });
+  const [show, setShow] = useState({ districts: true, bairros: true, streets: true, companies: true, verified: false, opportunity: false, visited: false, pending: false, heat: false, COMPLETED: true, IN_PROGRESS: true, PENDING: true, sat: false });
 
   useEffect(() => {
     let m: MLMap;
@@ -36,25 +40,35 @@ export default function MapView(p: Props) {
       styled = true; clearTimeout(slow); setMsg('');
       const src = (id: string, extra: object = {}) => m.addSource(id, { type: 'geojson', data: EMPTY, ...extra });
       if (SAT) { m.addSource('sat', { type: 'raster', tiles: [SAT], tileSize: 256, attribution: import.meta.env.VITE_SATELLITE_ATTRIBUTION || '' }); m.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } }); }
-      src('districts'); src('bairros'); src('streets');
+      src('districts', { promoteId: 'name' }); src('bairros', { promoteId: 'name' }); src('streets');
       src('companies', { cluster: true, clusterRadius: 45, clusterMaxZoom: 15 }); src('heat');
-      for (const k of ['districts', 'bairros']) {
-        const c = k === 'districts' ? '#3d9bff' : '#8fc3ff';
-        m.addLayer({ id: `${k}-fill`, type: 'fill', source: k, paint: { 'fill-color': c, 'fill-opacity': k === 'districts' ? 0.07 : 0.02 } });
-        m.addLayer({ id: `${k}-line`, type: 'line', source: k, paint: { 'line-color': c, 'line-width': k === 'districts' ? 1.8 : 0.8, 'line-opacity': 0.8 } });
-        m.addLayer({ id: `${k}-glow`, type: 'line', source: k, filter: ['==', ['get', 'name'], ''], paint: { 'line-color': '#4db2ff', 'line-width': 9, 'line-blur': 7, 'line-opacity': 0.9 } });
+      // Ordem: estado operacional por baixo; selecção azul por cima (nunca altera o estado).
+      for (const k of ['districts', 'bairros']) m.addLayer({ id: `${k}-fill`, type: 'fill', source: k, paint: { 'fill-color': statusColor, 'fill-opacity': 0.35 } });
+      for (const k of ['districts', 'bairros']) m.addLayer({ id: `${k}-selected`, type: 'fill', source: k, filter: ['==', ['get', 'name'], ''], paint: { 'fill-color': SELECTED, 'fill-opacity': 0, 'fill-opacity-transition': { duration: 500 } } });
+      for (const k of ['bairros', 'districts']) {
+        m.addLayer({ id: `${k}-line`, type: 'line', source: k, paint: { 'line-color': '#dbe7f3', 'line-width': k === 'districts' ? 1.8 : 0.7, 'line-opacity': 0.75 } });
+        m.addLayer({ id: `${k}-glow`, type: 'line', source: k, filter: ['==', ['get', 'name'], ''], paint: { 'line-color': '#7db4ff', 'line-width': 4 } });
       }
-      m.addLayer({ id: 'streets-line', type: 'line', source: 'streets', paint: { 'line-color': '#2b6cb0', 'line-width': 1.5 } });
+      for (const k of ['districts', 'bairros']) m.addLayer({ id: `${k}-name`, type: 'symbol', source: k, minzoom: k === 'bairros' ? 12.3 : 0, maxzoom: k === 'districts' ? 13 : 24, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': k === 'districts' ? 13 : 11 }, paint: { 'text-color': '#fff', 'text-halo-color': '#06090d', 'text-halo-width': 1.6 } });
+      m.addLayer({ id: 'streets-line', type: 'line', source: 'streets', paint: { 'line-color': ['match', ['get', 'survey'], 'Levantada', STATUS.COMPLETED.color, 'Em curso', STATUS.IN_PROGRESS.color, '#5b7ea6'], 'line-width': 1.8 } });
       m.addLayer({ id: 'streets-glow', type: 'line', source: 'streets', filter: ['==', ['get', 'key'], ''], paint: { 'line-color': '#4db2ff', 'line-width': 6, 'line-blur': 2 } });
       m.addLayer({ id: 'heat', type: 'heatmap', source: 'heat', layout: { visibility: 'none' }, paint: { 'heatmap-radius': 28, 'heatmap-opacity': 0.75 } });
       m.addLayer({ id: 'clusters', type: 'circle', source: 'companies', filter: ['has', 'point_count'], paint: { 'circle-color': '#1677ff', 'circle-radius': ['step', ['get', 'point_count'], 15, 10, 20, 50, 26], 'circle-stroke-width': 4, 'circle-stroke-color': 'rgba(22,119,255,0.3)' } });
       m.addLayer({ id: 'cluster-count', type: 'symbol', source: 'companies', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: { 'text-color': '#fff' } });
       m.addLayer({ id: 'pins', type: 'circle', source: 'companies', filter: ['!', ['has', 'point_count']], paint: { 'circle-color': ['get', 'color'], 'circle-radius': 8, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
+      for (const [k, c, r] of [['verified', '#2ee6a6', 11], ['opportunity', '#E9A321', 14], ['visited', '#7db4ff', 17], ['pending', '#ff6b6b', 20]] as const)
+        m.addLayer({ id: `flag-${k}`, type: 'circle', source: 'companies', filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', k], true]], layout: { visibility: 'none' }, paint: { 'circle-color': 'transparent', 'circle-radius': r, 'circle-stroke-width': 2, 'circle-stroke-color': c } });
       m.on('click', 'clusters', async e => { const f: any = e.features![0]; const zoom = await (m.getSource('companies') as GeoJSONSource).getClusterExpansionZoom(f.properties.cluster_id); m.easeTo({ center: f.geometry.coordinates, zoom }); });
       m.on('click', 'pins', e => props.current.onOpen?.(String(e.features![0].properties.id)));
-      m.on('click', 'districts-fill', e => { if (m.getZoom() < 12.8) props.current.onSelect?.({ district: e.features![0].properties.name }); });
-      m.on('click', 'bairros-fill', e => { if (m.getZoom() >= 12.8) props.current.onSelect?.({ bairro: e.features![0].properties.name }); });
-      m.on('click', 'streets-line', e => props.current.onSelect?.({ street: e.features![0].properties.key }));
+      // Um único clique: empresa > rua > bairro do distrito aberto > distrito.
+      m.on('click', e => {
+        const at = (l: string) => (m.getLayer(l) ? m.queryRenderedFeatures(e.point, { layers: [l] })[0]?.properties : undefined);
+        if (at('pins') || at('clusters')) return;
+        const street = at('streets-line'); if (street) return props.current.onSelect?.({ street: street.key });
+        const district = at('districts-fill')?.name, bairro = at('bairros-fill')?.name, sel = props.current.selected;
+        if (bairro && (m.getZoom() >= 12.3 || (sel?.district && (!district || district === sel.district)))) return props.current.onSelect?.({ bairro });
+        if (district) props.current.onSelect?.({ district });
+      });
       for (const l of ['clusters', 'pins', 'streets-line']) { m.on('mouseenter', l, () => { m.getCanvas().style.cursor = 'pointer'; }); m.on('mouseleave', l, () => { m.getCanvas().style.cursor = ''; }); }
       setReady(true);
     });
@@ -69,22 +83,49 @@ export default function MapView(p: Props) {
   useEffect(() => {
     const m = map.current; if (!m || !ready) return;
     const set = (id: string, d: FeatureCollection) => (m.getSource(id) as GeoJSONSource).setData(d);
-    for (const id of ['districts', 'bairros', 'streets'] as const) set(id, p.layers[id]?.data ?? EMPTY);
-    const pts: FeatureCollection = { type: 'FeatureCollection', features: p.businesses.filter(b => b.lat !== null && b.lng !== null).map(b => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [b.lng!, b.lat!] }, properties: { id: b.id, color: stageColor(b.stage) } })) };
+    for (const id of ['districts', 'bairros'] as const) set(id, p.layers[id]?.data ?? EMPTY);
+    const st = p.layers.streets?.data ?? EMPTY;
+    set('streets', { type: 'FeatureCollection', features: st.features.map(f => ({ ...f, properties: { ...f.properties, survey: p.surveys?.[f.properties!.key] ?? 'Por levantar' } })) });
+    const pts: FeatureCollection = { type: 'FeatureCollection', features: p.businesses.filter(b => b.lat !== null && b.lng !== null).map(b => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [b.lng!, b.lat!] }, properties: { id: b.id, color: stageColor(b.stage), ...p.flags?.[b.id] } })) };
     set('companies', pts); set('heat', pts);
-  }, [ready, p.businesses, p.layers]);
+  }, [ready, p.businesses, p.layers, p.flags, p.surveys]);
+
+  // Estados: só se actualiza o "feature-state", sem reconstruir o mapa.
+  useEffect(() => {
+    const m = map.current; if (!m || !ready) return;
+    for (const k of ['districts', 'bairros'] as const) for (const f of p.layers[k]?.data.features ?? []) {
+      const name = f.properties!.name as string; m.setFeatureState({ source: k, id: name }, { status: p.statuses?.[k][name] ?? 'NOT_STARTED' });
+    }
+  }, [ready, p.statuses, p.layers]);
+
+  useEffect(() => {
+    const m = map.current; if (!m || !ready) return;
+    const district = p.selected?.bairro ? '' : p.selected?.district ?? '', bairro = p.selected?.bairro ?? '';
+    for (const [k, name] of [['districts', district], ['bairros', bairro]] as const) {
+      m.setFilter(`${k}-selected`, ['==', ['get', 'name'], name]); m.setFilter(`${k}-glow`, ['==', ['get', 'name'], name]);
+      m.setPaintProperty(`${k}-selected`, 'fill-opacity', name ? 0.72 : 0);
+    }
+  }, [ready, p.selected?.district, p.selected?.bairro]);
 
   useEffect(() => {
     const m = map.current; if (!m || !ready) return;
     const vis = (ids: string[], on: boolean) => ids.forEach(i => m.getLayer(i) && m.setLayoutProperty(i, 'visibility', on ? 'visible' : 'none'));
-    for (const k of ['districts', 'bairros'] as const) vis([`${k}-fill`, `${k}-line`, `${k}-glow`], show[k]);
+    for (const k of ['districts', 'bairros'] as const) vis([`${k}-fill`, `${k}-line`, `${k}-glow`, `${k}-selected`, `${k}-name`], show[k]);
     vis(['streets-line', 'streets-glow'], show.streets); vis(['clusters', 'cluster-count', 'pins'], show.companies); vis(['heat'], show.heat); vis(['sat'], show.sat);
+    for (const k of ['verified', 'opportunity', 'visited', 'pending'] as const) vis([`flag-${k}`], show[k]);
   }, [ready, show]);
+
+  // Opacidade dos preenchimentos: camadas de estado ligadas/desligadas; o distrito seleccionado fica todo azul.
+  useEffect(() => {
+    const m = map.current; if (!m || !ready) return;
+    const by: any = ['match', ['coalesce', ['feature-state', 'status'], 'NOT_STARTED'], 'COMPLETED', show.COMPLETED ? 0.5 : 0, 'IN_PROGRESS', show.IN_PROGRESS ? 0.5 : 0, 'PENDING', show.PENDING ? 0.55 : 0, 0.22];
+    m.setPaintProperty('districts-fill', 'fill-opacity', by);
+    m.setPaintProperty('bairros-fill', 'fill-opacity', p.selected?.district && !p.selected.bairro ? 0 : by);
+  }, [ready, show, p.selected?.district, p.selected?.bairro]);
+
 
   useEffect(() => {
     const m = map.current, f = p.focus; if (!m || !ready || !f) return;
-    m.setFilter('districts-glow', ['==', ['get', 'name'], f.district || '']);
-    m.setFilter('bairros-glow', ['==', ['get', 'name'], f.bairro || '']);
     m.setFilter('streets-glow', ['==', ['get', 'key'], f.street || '']);
     const find = (id: 'districts' | 'bairros' | 'streets', key: string, val?: string): Feature | undefined => val ? p.layers[id]?.data.features.find(x => norm(x.properties?.[key]) === norm(val)) : undefined;
     const shape = find('streets', 'key', f.street) || find('bairros', 'name', f.bairro) || find('districts', 'name', f.district);
@@ -106,10 +147,9 @@ export default function MapView(p: Props) {
       {!p.pick && <button type="button" className="btn" aria-expanded={panel} onClick={() => setPanel(!panel)}>Camadas</button>}
     </div>
     {panel && <div className="card layers">
-      {toggle('districts', 'Distritos')}{toggle('bairros', 'Bairros')}{toggle('streets', 'Ruas')}{toggle('companies', 'Empresas')}{toggle('heat', 'Calor (densidade de empresas)')}{SAT && toggle('sat', 'Satélite')}
-      {!p.layers.districts && <small>Sem limites importados: ver Configurações › Dados geográficos.</small>}
-      <div className="legend">{[['Identificada', 'Por visitar'], ['Contactada', 'Em curso'], ['Em negociação', 'Negociação'], ['Cliente', 'Cliente'], ['Perdida', 'Perdida']].map(([s, l]) => <span key={s}><i style={{ background: stageColor(s as any) }} />{l}</span>)}</div>
+      {toggle('districts', 'Distritos')}{toggle('bairros', 'Bairros')}{toggle('streets', 'Ruas')}{toggle('companies', 'Empresas registadas')}{toggle('verified', 'Empresas verificadas')}{toggle('opportunity', 'Oportunidades')}{toggle('visited', 'Visitas realizadas')}{toggle('pending', 'Visitas pendentes')}{toggle('heat', 'Densidade empresarial')}{toggle('COMPLETED', 'Territórios concluídos')}{toggle('IN_PROGRESS', 'Territórios em expansão')}{toggle('PENDING', 'Territórios com pendências')}{SAT && toggle('sat', 'Satélite')}
     </div>}
+    {!p.pick && <div className="card maplegend"><Legend />{!p.layers.districts && <small>Sem polígonos: carregue os limites em Configurações.</small>}</div>}
     {msg && <div role="status" className="mapmsg">{msg}</div>}
   </div>;
 }
