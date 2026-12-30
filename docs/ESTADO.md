@@ -3,6 +3,9 @@
 Mapa com zoom, rotação, inclinação, escala, camadas, legenda, agrupamento, mapa de calor, pesquisa e geolocalização; distritos, bairros e ruas; ficha de empresa completa com filtros, edição, arquivo, histórico e anti-duplicados; agenda, visitas e pipeline; oportunidades; custos; painéis e relatórios (CSV e impressão); cópia de segurança; SQL com RLS e auditoria.
 Mapa: posição em tempo real ("Seguir-me", não é gravada) e zonas marcadas, separadas da expansão. GPS testado só com posição simulada.
 Versão 2.0: estados territoriais com preenchimento do polígono, expansão por distrito e bairro (tarefas, pendências, critérios, validação), camadas por estado, importação CSV, indicadores por período e sector.
+Fase 1 do documento "Interaction & Intelligence": central de comandos (Ctrl/Cmd+K), atalhos, caminho de navegação e voltar, painel do território com separadores, painel redimensionável no computador, vistas guardadas, filtros preservados, medir, 3D (edifícios só quando o mapa base os fornece, por verificar) e ecrã completo.
+
+Ainda não feito: separadores de trabalho, vários painéis e arrastar, atalhos configuráveis, filtros da lista reflectidos no mapa, satélite/terreno/híbrido (falta fornecedor), comparação, centro de alertas, assistente de IA (precisa de servidor e chave paga), automações e grafo de relações.
 ## Pronto mas por ligar ou validar
 - Login e sincronização Supabase (código escrito, nunca ligado a um projecto real).
 - Limites e ruas: é preciso importá-los.

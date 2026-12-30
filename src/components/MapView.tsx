@@ -7,10 +7,12 @@ import { Layers, bounds } from '../lib/geo';
 import { SELECTED, STATUS, Status } from '../lib/expansion';
 import { Legend } from '../screens/Expansion';
 import { stageColor } from '../lib/metrics';
+import { Camera, read, write } from '../lib/ui';
+import { area, distance, metres, Point, squareMetres } from '../lib/measure';
 
 export interface Flags { verified: boolean; opportunity: boolean; visited: boolean; pending: boolean }
 export interface Focus { district?: string; bairro?: string; street?: string; point?: [number, number]; n: number }
-interface Props { marks?: Mark[]; saveMark?: (m: Partial<Mark>, log: string) => boolean; statuses?: { districts: Record<string, Status>; bairros: Record<string, Status> }; flags?: Record<string, Flags>; surveys?: Record<string, string>; selected?: { district?: string; bairro?: string }; businesses: Business[]; layers: Layers; focus?: Focus; onOpen?: (id: string) => void; onSelect?: (s: { district?: string; bairro?: string; street?: string }) => void; pick?: (lat: number, lng: number) => void; start?: [number, number]; onView?: (bbox: [number, number, number, number]) => void }
+interface Props { restore?: { camera?: Camera; layers?: Record<string, boolean>; n: number }; onCamera?: (c: Camera, layers: Record<string, boolean>) => void; markNow?: number; fullscreen?: () => void; marks?: Mark[]; saveMark?: (m: Partial<Mark>, log: string) => boolean; statuses?: { districts: Record<string, Status>; bairros: Record<string, Status> }; flags?: Record<string, Flags>; surveys?: Record<string, string>; selected?: { district?: string; bairro?: string }; businesses: Business[]; layers: Layers; focus?: Focus; onOpen?: (id: string) => void; onSelect?: (s: { district?: string; bairro?: string; street?: string }) => void; pick?: (lat: number, lng: number) => void; start?: [number, number]; onView?: (bbox: [number, number, number, number]) => void }
 
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const SAT = import.meta.env.VITE_SATELLITE_TILES as string | undefined;
@@ -30,7 +32,10 @@ export default function MapView(p: Props) {
   const [ready, setReady] = useState(false);
   const [msg, setMsg] = useState('A carregar o mapa…');
   const [panel, setPanel] = useState(false);
-  const [show, setShow] = useState({ districts: true, bairros: true, streets: true, companies: true, verified: false, opportunity: false, visited: false, pending: false, heat: false, COMPLETED: true, IN_PROGRESS: true, PENDING: true, sat: false, marks: true });
+  const [show, setShow] = useState(() => ({ districts: true, bairros: true, streets: true, companies: true, verified: false, opportunity: false, visited: false, pending: false, heat: false, COMPLETED: true, IN_PROGRESS: true, PENDING: true, sat: false, marks: true, ...(p.pick ? {} : read('layers', {})) }));
+  const showRef = useRef(show); showRef.current = show;
+  const [measure, setMeasure] = useState<Point[]>(); const measuring = useRef(false); measuring.current = !!measure;
+  const [tilt, setTilt] = useState(false);
   // Posição em tempo real: só existe neste ecrã, não é gravada nem enviada.
   const [me, setMe] = useState<{ lng: number; lat: number; acc: number }>();
   const [tracking, setTracking] = useState(false);
@@ -40,7 +45,8 @@ export default function MapView(p: Props) {
 
   useEffect(() => {
     let m: MLMap;
-    try { m = new maplibregl.Map({ container: box.current!, style: STYLE, center: p.start ?? CITY_CENTER, zoom: p.start ? 16 : 11.5, attributionControl: { compact: true } }); }
+    const last = p.pick ? undefined : read<Camera | undefined>('camera', undefined);
+    try { m = new maplibregl.Map({ container: box.current!, style: STYLE, center: p.start ?? last?.center ?? CITY_CENTER, zoom: p.start ? 16 : last?.zoom ?? 11.5, pitch: last?.pitch ?? 0, bearing: last?.bearing ?? 0, attributionControl: { compact: true } }); }
     catch { setMsg('Este navegador não consegue desenhar o mapa (WebGL indisponível). Os registos continuam disponíveis.'); return; }
     map.current = m;
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -76,12 +82,18 @@ export default function MapView(p: Props) {
       m.addLayer({ id: 'marks-line', type: 'line', source: 'marks', paint: { 'line-color': '#c084fc', 'line-width': 2, 'line-dasharray': [2, 1.5] } });
       m.addLayer({ id: 'marks-dot', type: 'circle', source: 'mark-points', paint: { 'circle-color': '#A855F7', 'circle-radius': 8, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
       m.addLayer({ id: 'marks-name', type: 'symbol', source: 'mark-points', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.4] }, paint: { 'text-color': '#e9d5ff', 'text-halo-color': '#06090d', 'text-halo-width': 1.6 } });
-      m.on('click', 'marks-dot', e => { const found = props.current.marks?.find(x => x.id === e.features![0].properties.id); if (found) setDraft(found); });
+      src('measure');
+      m.addLayer({ id: 'measure-line', type: 'line', source: 'measure', paint: { 'line-color': '#fff', 'line-width': 2.5, 'line-dasharray': [2, 1] } });
+      m.addLayer({ id: 'measure-dot', type: 'circle', source: 'measure', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-color': '#fff', 'circle-radius': 5, 'circle-stroke-width': 2, 'circle-stroke-color': '#1677ff' } });
+      // Edifícios em 3D, quando o mapa base os fornece.
+      if (m.getSource('openmaptiles')) m.addLayer({ id: 'buildings-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14, layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': '#2b3a4d', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-opacity': 0.8 } });
+      m.on('click', 'marks-dot', e => { if (measuring.current) return; const found = props.current.marks?.find(x => x.id === e.features![0].properties.id); if (found) setDraft(found); });
       m.on('dragstart', () => setFollow(false));
-      m.on('click', 'clusters', async e => { const f: any = e.features![0]; const zoom = await (m.getSource('companies') as GeoJSONSource).getClusterExpansionZoom(f.properties.cluster_id); m.easeTo({ center: f.geometry.coordinates, zoom }); });
-      m.on('click', 'pins', e => props.current.onOpen?.(String(e.features![0].properties.id)));
+      m.on('click', 'clusters', async e => { if (measuring.current) return; const f: any = e.features![0]; const zoom = await (m.getSource('companies') as GeoJSONSource).getClusterExpansionZoom(f.properties.cluster_id); m.easeTo({ center: f.geometry.coordinates, zoom }); });
+      m.on('click', 'pins', e => !measuring.current && props.current.onOpen?.(String(e.features![0].properties.id)));
       // Um único clique: empresa > rua > bairro do distrito aberto > distrito.
       m.on('click', e => {
+        if (measuring.current) { setMeasure(x => [...(x ?? []), [e.lngLat.lng, e.lngLat.lat]]); return; }
         const at = (l: string) => (m.getLayer(l) ? m.queryRenderedFeatures(e.point, { layers: [l] })[0]?.properties : undefined);
         if (at('pins') || at('clusters') || at('marks-dot')) return;
         const street = at('streets-line'); if (street) return props.current.onSelect?.({ street: street.key });
@@ -94,6 +106,7 @@ export default function MapView(p: Props) {
     });
     m.on('moveend', (e: any) => {
       const b = m.getBounds(); props.current.onView?.([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+      if (!props.current.pick) { const c = m.getCenter(), cam: Camera = { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() }; write('camera', cam); props.current.onCamera?.(cam, showRef.current); }
       if (e.originalEvent) { const c = m.getCenter(); props.current.pick?.(c.lat, c.lng); }
     });
     const ro = new ResizeObserver(() => m.resize()); ro.observe(box.current!);
@@ -163,6 +176,31 @@ export default function MapView(p: Props) {
     for (const k of ['verified', 'opportunity', 'visited', 'pending'] as const) vis([`flag-${k}`], show[k]);
   }, [ready, show]);
 
+  useEffect(() => {
+    if (p.pick) return; write('layers', show);
+    const m = map.current; if (m && ready) { const c = m.getCenter(); p.onCamera?.({ center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() }, show); }
+  }, [ready, show]);
+  useEffect(() => {
+    const m = map.current, r = p.restore; if (!m || !ready || !r) return;
+    if (r.layers) setShow(s => ({ ...s, ...r.layers }));
+    if (r.camera) m.jumpTo(r.camera);
+  }, [ready, p.restore?.n]);
+  useEffect(() => { if (p.markNow && ready) newMark(); }, [ready, p.markNow]);
+  useEffect(() => {
+    const m = map.current; if (!m || !ready) return;
+    const pts = measure ?? [];
+    (m.getSource('measure') as GeoJSONSource).setData({ type: 'FeatureCollection', features: [
+      ...pts.map(c => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Point' as const, coordinates: c } })),
+      ...(pts.length > 1 ? [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: pts.length > 2 ? [...pts, pts[0]] : pts } }] : []),
+    ] });
+  }, [ready, measure]);
+  useEffect(() => {
+    const m = map.current; if (!m || !ready || p.pick) return;
+    if (m.getLayer('buildings-3d')) m.setLayoutProperty('buildings-3d', 'visibility', tilt ? 'visible' : 'none');
+  }, [ready, tilt]);
+  useEffect(() => { if (p.selected) setPanel(false); }, [p.selected?.district, p.selected?.bairro]);
+  const toggle3d = () => { setTilt(!tilt); map.current?.easeTo({ pitch: tilt ? 0 : 60, duration: 700 }); };
+
   // Opacidade dos preenchimentos: camadas de estado ligadas/desligadas; o distrito seleccionado fica todo azul.
   useEffect(() => {
     const m = map.current; if (!m || !ready) return;
@@ -199,6 +237,9 @@ export default function MapView(p: Props) {
     <div className="maptools">
       {p.pick ? <button type="button" className="btn" onClick={locateMe}>Onde estou</button> : <button type="button" className="btn" aria-pressed={tracking} onClick={followMe}>{!tracking ? 'Seguir-me' : !follow ? 'Centrar em mim' : 'Parar'}</button>}
       {p.saveMark && <button type="button" className="btn" onClick={newMark}>Marcar zona</button>}
+      {!p.pick && <><button type="button" className="btn" aria-pressed={!!measure} onClick={() => setMeasure(measure ? undefined : [])}>Medir</button>
+        <button type="button" className="btn" aria-pressed={tilt} onClick={toggle3d}>3D</button>
+        {p.fullscreen && <button type="button" className="btn" aria-label="Ecrã completo" onClick={p.fullscreen}>⛶</button>}</>}
       {!p.pick && <button type="button" className="btn" aria-expanded={panel} onClick={() => setPanel(!panel)}>Camadas</button>}
     </div>
     {panel && <div className="card layers">
@@ -213,6 +254,11 @@ export default function MapView(p: Props) {
       <div className="row wrap"><button className="btn go" disabled={!draft.name?.trim()}>Guardar zona</button><button type="button" className="btn" onClick={() => setDraft(undefined)}>Cancelar</button>
         {draft.id && <button type="button" className="btn bad" onClick={() => confirm('Remover esta zona?') && storeMark({ id: draft.id, deleted: true }, `Zona removida: ${draft.name}`)}>Remover</button>}</div>
     </form>}
+    {measure && <div className="card measure" role="status">
+      <b>{measure.length < 2 ? 'Toque no mapa para medir' : `Distância: ${metres(distance(measure))}`}</b>
+      {measure.length > 2 && <span>Área: {squareMetres(area(measure))} · perímetro {metres(distance([...measure, measure[0]]))}</span>}
+      <div className="row"><button type="button" className="btn" disabled={!measure.length} onClick={() => setMeasure(measure.slice(0, -1))}>Anular ponto</button><button type="button" className="btn" onClick={() => setMeasure(undefined)}>Terminar</button></div>
+    </div>}
     {!p.pick && <div className="card maplegend"><Legend />{!!p.marks?.length && <small><i className="markdot" />Zona marcada</small>}{!p.layers.districts && <small>Sem polígonos: carregue os limites em Configurações.</small>}</div>}
     {msg && <div role="status" className="mapmsg">{msg}</div>}
   </div>;

@@ -47,7 +47,8 @@ def run(p, engine, name, opts):
     page.route('**/tiles.openfreemap.org/**', lambda r: r.fulfill(json=STYLE) if r.request.url.endswith('/styles/dark') else r.fulfill(status=204))
     page.route('**/overpass-api.de/**', lambda r: r.fulfill(json=OSM))
     page.route('**/mozgis.gov.mz/**', lambda r: r.abort())
-    page.on('dialog', lambda d: d.accept())
+    accept = lambda d: d.accept()
+    page.on('dialog', accept)
     old = {"version": 1, "businesses": [{"id": "old1", "name": "Registo Antigo", "sector": "Comércio", "bairro": "Coop", "district": "KaMpfumu", "street": "", "contact": "", "phone": "", "lat": None, "lng": None, "stage": "Identificado", "qualified": False, "createdAt": "2026-12-01T10:00:00Z"}], "visits": [], "opportunities": [], "expenses": []}
     page.add_init_script(f"if(!sessionStorage.s){{localStorage.setItem('m360.db.v1', JSON.stringify({json.dumps(old, ensure_ascii=False)}).replace('null','null'));sessionStorage.s=1}}")
     page.goto(URL)
@@ -160,6 +161,50 @@ def run(p, engine, name, opts):
     assert db['territories'] == json.loads(before)['territories'], 'marcar zona não pode mexer na expansão'
     page.screenshot(path=f'tests/shots/{name}-zona.png')
     page.get_by_role('button', name='Parar').click(); page.locator('.me').wait_for(state='detached', timeout=5000)
+    # central de comandos, contexto, navegação e ferramentas
+    nav('Mapa'); wide = page.viewport_size['width'] >= 860
+    def command(text, pick):
+        if wide: page.keyboard.press('Control+k')
+        else: page.locator('.search .cmd').click()
+        page.get_by_label('Comando', exact=True).fill(text); page.locator('.palette .results button', has_text=pick).first.click()
+    command('Abrir Kampfumo', 'KaMpfumu'); panel.get_by_role('heading', name='KaMpfumu').wait_for()
+    for tab in ['Empresas', 'Actividade', 'Relatório']: panel.get_by_role('tab', name=tab).click()
+    with page.expect_download() as rel: panel.get_by_role('button', name='Descarregar empresas').click()
+    assert 'Loja Teste' in open(rel.value.path()).read()
+    panel.get_by_role('tab', name='Resumo').click(); panel.locator('button.item', has_text='Central A').click()
+    panel.get_by_role('heading', name='Central A').wait_for()
+    panel.get_by_role('button', name='← Voltar').click(); panel.get_by_role('heading', name='KaMpfumu').wait_for()
+    panel.locator('button.item', has_text='Central A').click(); panel.locator('.crumbs button', has_text='KaMpfumu').click(); panel.get_by_role('heading', name='KaMpfumu').wait_for()
+    panel.locator('button.item', has_text='Central A').click(); panel.get_by_role('button', name='＋ Empresa aqui').click()
+    assert page.get_by_label('Bairro *').input_value() == 'Central A' and page.get_by_label('Distrito').input_value() == 'KaMpfumu'
+    nav('Mapa'); page.get_by_role('button', name='Medir').click()
+    box = page.locator('.mappage .map').bounding_box()
+    for dx, dy in [(0.3, 0.45), (0.6, 0.45), (0.6, 0.6)]: page.mouse.click(box['x'] + box['width'] * dx, box['y'] + box['height'] * dy); time.sleep(0.5)
+    page.locator('.measure', has_text='Área').wait_for(); page.screenshot(path=f'tests/shots/{name}-medir.png')
+    page.get_by_role('button', name='Terminar').click()
+    page.get_by_role('button', name='3D', exact=True).click(); time.sleep(1)
+    assert page.evaluate("JSON.parse(localStorage.getItem('m360.ui.camera')).pitch") > 50
+    page.get_by_role('button', name='3D', exact=True).click(); time.sleep(1)
+    page.get_by_role('button', name='Camadas').click(); page.locator('.layers label', has_text='Ruas').locator('input').uncheck()
+    page.remove_listener('dialog', accept); page.once('dialog', lambda d: d.accept('Vista Teste'))
+    command('Guardar vista', 'Guardar vista actual'); page.on('dialog', accept)
+    assert page.evaluate("JSON.parse(localStorage.getItem('m360.ui.views'))[0].name") == 'Vista Teste'
+    page.reload(); page.wait_for_selector('.map canvas'); time.sleep(1.5)
+    page.get_by_role('button', name='Camadas').click(); assert not page.locator('.layers label', has_text='Ruas').locator('input').is_checked()
+    command('Vista Teste', 'Vista Teste')
+    page.get_by_role('button', name='Ecrã completo').click(); assert page.locator('.bottom').is_hidden() and page.locator('.search').is_hidden()
+    page.get_by_role('button', name='Sair do ecrã completo').click(); assert page.locator('.search').is_visible()
+    if wide:
+        page.keyboard.press('?'); page.get_by_role('dialog', name='Atalhos').wait_for(); page.keyboard.press('Escape')
+        page.keyboard.press('/'); time.sleep(0.3); page.keyboard.type('mf'); assert page.get_by_label('Pesquisa geográfica').input_value() == 'mf'  # atalhos não interferem na escrita
+        page.get_by_label('Pesquisa geográfica').fill(''); page.locator('.map').first.click(position={'x': 30, 'y': 400})
+        command('Abrir Kampfumo', 'KaMpfumu'); w0 = panel.bounding_box()['width']; h = page.locator('.resizer').bounding_box()
+        page.mouse.move(h['x'] + 3, h['y'] + 200); page.mouse.down(); page.mouse.move(h['x'] - 150, h['y'] + 200, steps=5); page.mouse.up()
+        assert panel.bounding_box()['width'] > w0 + 100
+        page.screenshot(path=f'tests/shots/{name}-contexto.png'); page.keyboard.press('Escape')
+    else:
+        command('Abrir Kampfumo', 'KaMpfumu'); time.sleep(2); page.screenshot(path=f'tests/shots/{name}-contexto.png')
+        page.get_by_role('button', name='Fechar painel').click()
     # importação CSV
     more('Configurações')
     page.locator('input[type=file][accept*=csv]').set_input_files(files=[{"name": "e.csv", "mimeType": "text/csv", "buffer": "Nome;Bairro;Sector\nCSV Teste;Coop;Comércio\n;Coop;Comércio\n".encode()}])

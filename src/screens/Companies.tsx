@@ -6,12 +6,13 @@ import { Layers, locate } from '../lib/geo';
 import { mzn, stageColor } from '../lib/metrics';
 import { Field, Input, Select } from '../components/ui';
 import MapView from '../components/MapView';
+import { read, write } from '../lib/ui';
 
 export interface Ctx { db: DB; save: (d: DB) => boolean; layers: Layers; bairros: (district?: string) => string[]; open: (id: string) => void }
 const DRAFT = 'm360.draft';
 
-export function BusinessForm({ db, save, layers, bairros, initial, done }: Ctx & { initial?: Business; done: (id: string) => void }) {
-  const [f, setF] = useState<Business>(() => { if (initial) return initial; try { return { ...blankBusiness(), ...JSON.parse(localStorage.getItem(DRAFT) || '{}') }; } catch { return blankBusiness(); } });
+export function BusinessForm({ db, save, layers, bairros, initial, preset, done }: Ctx & { initial?: Business; preset?: Partial<Business>; done: (id: string) => void }) {
+  const [f, setF] = useState<Business>(() => { if (initial) return initial; try { return { ...blankBusiness(), ...JSON.parse(localStorage.getItem(DRAFT) || '{}'), ...preset }; } catch { return { ...blankBusiness(), ...preset }; } });
   const [more, setMore] = useState(!!initial);
   const [force, setForce] = useState(false);
   const [coords, setCoords] = useState('');
@@ -149,10 +150,12 @@ export function BusinessDetail(ctx: Ctx & { id: string; back: () => void }) {
 }
 
 export function Companies({ db, open, initial }: Ctx & { initial?: { district?: string; bairro?: string; street?: string } }) {
-  const [q, setQ] = useState(initial?.street || '');
-  const [sector, setSector] = useState(''); const [stage, setStage] = useState('');
-  const [validation, setValidation] = useState('');
-  const [district, setDistrict] = useState(initial?.district || ''); const [bairro, setBairro] = useState(initial?.bairro || '');
+  const [kept] = useState(() => (initial && Object.keys(initial).length ? {} : read<Record<string, string>>('filters', {})));
+  const [q, setQ] = useState(initial?.street || kept.q || '');
+  const [sector, setSector] = useState(kept.sector || ''); const [stage, setStage] = useState(kept.stage || '');
+  const [validation, setValidation] = useState(kept.validation || '');
+  const [district, setDistrict] = useState(initial?.district || kept.district || ''); const [bairro, setBairro] = useState(initial?.bairro || kept.bairro || '');
+  useEffect(() => write('filters', { q, sector, stage, validation, district, bairro }), [q, sector, stage, validation, district, bairro]);
   const [archived, setArchived] = useState(false);
   const term = useDeferredValue(q);
   const all = live(db.businesses).filter(b => b.archived === archived);
@@ -165,6 +168,7 @@ export function Companies({ db, open, initial }: Ctx & { initial?: { district?: 
     <Select value={stage} onChange={setStage} options={STAGES} placeholder="Todos os estados" />
     <Select value={validation} onChange={setValidation} options={VALIDATIONS} placeholder="Todas as validações" />
     {bairro && <button className="btn" onClick={() => setBairro('')}>Bairro: {bairro} ✕</button>}
+    {(q || sector || stage || validation || district || bairro) && <button className="btn" onClick={() => { setQ(''); setSector(''); setStage(''); setValidation(''); setDistrict(''); setBairro(''); }}>Limpar filtros</button>}
     <label className="check"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} />Ver arquivo</label>
     <p className="hint">{list.length} de {all.length} registos</p>
     {!all.length && <p className="card hint">{archived ? 'Arquivo vazio.' : 'Ainda não há empresas. Comece em Registar.'}</p>}
