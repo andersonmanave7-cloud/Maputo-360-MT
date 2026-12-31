@@ -30,3 +30,6 @@ Mantém-se a chave `m360.db.v1`, o rascunho, a exportação, o pipeline, a recei
 
 ## Reverter
 `git revert` do commit. A migration 003 nunca foi aplicada a um projecto real; se for, remove-se com `alter table ... drop constraint` das três restrições.
+
+## Relação com `FASE_ZERO_AUDITORIA.md`
+Essa auditoria estática (commit `3a69788`) foi confirmada: build, unidade, SQL e E2E foram depois executados. Ficam por fazer a fila de operações, resolução por campo, pré-visualização e rollback de camadas, e testes contra um Supabase real. A sincronização continua inactiva enquanto não houver variáveis de ambiente.
