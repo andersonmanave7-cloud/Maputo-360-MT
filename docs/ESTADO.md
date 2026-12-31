@@ -36,3 +36,18 @@ Fase Zero do Master Prompt: ver `MASTER_AUDIT.md`. Da Fase 1 (dados e sincroniza
 ### Dependências externas e limitações cartográficas
 - Limites e ruas: MozGIS/OpenStreetMap no navegador do utilizador, ou GeoJSON importado. Não há polígonos incluídos nem inventados.
 - Sincronização: exige um projecto Supabase e as migrations 001 a 004 (nenhuma executada em produção).
+
+## Beyond Intelligence Core (31-12-2026, noite)
+| Estágio | Estado |
+|---|---|
+| 01 Auditoria | Implementado (rondas anteriores) |
+| 02 Núcleo | Parcial: contexto, regras, decisão e retorno testados; a orquestração é síncrona, sem filas nem reprocessamento |
+| 03 Dados | Testado em base local; migration 005 não executada em produção |
+| 04 Geografia e território | Testado com polígonos de teste |
+| 05 Economia e empresas | Testado (relatório por sector, comparação, relações) |
+| 06 Oportunidades e terreno | Testado; sem contas de equipa nem rotas |
+| 07 Previsão e dados | Testado: cenários por contas simples, qualidade de dados; sem modelos preditivos |
+| 08 Governação e interface | Parcial: RLS testada localmente; o ecrã de login/perfis reais não foi validado |
+| 09 Analista | Parcial: perguntas guiadas por regras; nenhum modelo de IA ligado |
+| 10 Integração | Testado em Chromium; Safari, GPS e Supabase reais por testar |
+Não implementado: notificações push/email, rotas, modo offline do mapa base, anexos além de fotografias, grandes volumes (sem teste de carga).

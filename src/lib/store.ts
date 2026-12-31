@@ -6,7 +6,7 @@ export const KEY = 'm360.db.v1';
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const now = () => new Date().toISOString();
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(new Date());
-export const empty = (): DB => ({ version: 2, businesses: [], visits: [], opportunities: [], expenses: [], territories: [], tasks: [], surveys: [], criteria: [], extraBairros: [], marks: [], log: [] });
+export const empty = (): DB => ({ version: 2, businesses: [], visits: [], opportunities: [], expenses: [], territories: [], tasks: [], surveys: [], criteria: [], extraBairros: [], marks: [], decisions: [], relations: [], log: [] });
 
 const OLD: Record<string, Stage> = { 'Identificado': 'Identificada', 'Por visitar': 'Por contactar', 'Contactado': 'Contactada', 'Qualificado': 'Oportunidade', 'Interessada': 'Oportunidade', 'Reunião marcada': 'Visita agendada', 'Proposta enviada': 'Proposta', 'Em negociação': 'Negociação', 'Conquistado': 'Cliente', 'Perdido': 'Perdida' };
 export const districtOf = (bairro: string) => DISTRICTS.find(d => d.bairros.includes(bairro))?.name ?? '';
@@ -29,6 +29,7 @@ export function parse(text: string): DB {
     expenses: raw.expenses.map((e: any) => stamp({ district: districtOf(e.bairro), visitId: '', responsible: '', note: '', ...e })),
     territories: (raw.territories || []).map(stamp), tasks: (raw.tasks || []).map((t: any) => stamp({ priority: '', owner: '', started: false, businessId: '', opportunityId: '', comments: [], history: [], ...t })), surveys: (raw.surveys || []).map(stamp), criteria: (raw.criteria || []).map(stamp),
     extraBairros: (raw.extraBairros || []).map(stamp), marks: (raw.marks || []).map(stamp),
+    decisions: (raw.decisions || []).map((d: any) => stamp({ evidence: [], history: [], ...d })), relations: (raw.relations || []).map((r: any) => stamp({ history: [], ...r })),
   };
 }
 export function load(): { db: DB; error: string } {

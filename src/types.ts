@@ -36,6 +36,11 @@ export interface Criteria extends Base { minCompanies: number; visitedPct: numbe
 export interface ExtraBairro extends Base { district: string; name: string }
 /** Zona anotada no mapa; não entra na expansão nem muda estados. */
 export interface Mark extends Base { name: string; lat: number; lng: number; radius: number; note: string }
-export interface DB { version: 2; marks: Mark[]; businesses: Business[]; visits: Visit[]; opportunities: Opportunity[]; expenses: Expense[]; territories: Territory[]; tasks: Task[]; surveys: Survey[]; criteria: Criteria[]; extraBairros: ExtraBairro[]; log: { at: string; text: string }[] }
-export const COLLECTIONS = ['businesses', 'visits', 'opportunities', 'expenses', 'territories', 'tasks', 'surveys', 'criteria', 'extraBairros', 'marks'] as const;
+/** Decisão humana sobre uma recomendação, com a fotografia do que foi recomendado na altura. */
+export interface Decision extends Base { recId: string; rule: string; title: string; problem: string; evidence: string[]; justification: string; priority: string; confidence: string; impact: string; action: string; status: 'aprovada' | 'rejeitada' | 'executada'; responsible: string; note: string; taskId: string; outcome: string; met: string; history: { at: string; text: string }[] }
+/** Ligação entre duas empresas. Sem confirmação é uma hipótese. */
+export interface Relation extends Base { fromId: string; toId: string; kind: string; state: 'Hipótese' | 'Confirmada'; origin: string; history: { at: string; text: string }[] }
+export const RELATION_KINDS = ['Cliente de', 'Fornecedor de', 'Parceiro de', 'Mesmo grupo', 'Indicou'];
+export interface DB { version: 2; marks: Mark[]; decisions: Decision[]; relations: Relation[]; businesses: Business[]; visits: Visit[]; opportunities: Opportunity[]; expenses: Expense[]; territories: Territory[]; tasks: Task[]; surveys: Survey[]; criteria: Criteria[]; extraBairros: ExtraBairro[]; log: { at: string; text: string }[] }
+export const COLLECTIONS = ['businesses', 'visits', 'opportunities', 'expenses', 'territories', 'tasks', 'surveys', 'criteria', 'extraBairros', 'marks', 'decisions', 'relations'] as const;
 export type Collection = (typeof COLLECTIONS)[number];

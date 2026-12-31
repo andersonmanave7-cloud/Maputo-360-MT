@@ -8,7 +8,7 @@ const db = new PGlite({ extensions: { postgis } });
 await db.exec(`create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true),'')::uuid $$;
 grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
-for (const f of ['001_schema.sql', '002_security.sql', '003_integridade.sql', '004_crm_pipeline_tarefas.sql']) await db.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
+for (const f of ['001_schema.sql', '002_security.sql', '003_integridade.sql', '004_crm_pipeline_tarefas.sql', '005_inteligencia.sql']) await db.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const ok = m => console.log('ok -', m);
 ok('migrations aplicadas');
 
@@ -41,7 +41,7 @@ await as(b); assert.equal((await db.query('select * from territorial_operations'
 await db.exec('reset role');
 const types = readFileSync(new URL('../src/types.ts', import.meta.url), 'utf8').replace(/\{ at: string; text: string \}\[\]/g, 'x');
 const fields = name => [...types.match(new RegExp(`interface ${name} extends Base \\{([\\s\\S]*?)\\n?\\}`))[1].replace(/\{[^}]*\}\[\]/g, 'x').matchAll(/(\w+)\s*:/g)].map(m => m[1]);
-for (const [type, table] of [['Business', 'businesses'], ['Visit', 'business_visits'], ['Opportunity', 'sales_opportunities'], ['Expense', 'prospecting_costs'], ['Territory', 'territorial_operations'], ['Task', 'territorial_tasks'], ['Survey', 'territory_surveys'], ['Criteria', 'territorial_criteria'], ['ExtraBairro', 'custom_neighborhoods'], ['Mark', 'territorial_marks']]) {
+for (const [type, table] of [['Business', 'businesses'], ['Visit', 'business_visits'], ['Opportunity', 'sales_opportunities'], ['Expense', 'prospecting_costs'], ['Territory', 'territorial_operations'], ['Task', 'territorial_tasks'], ['Survey', 'territory_surveys'], ['Criteria', 'territorial_criteria'], ['ExtraBairro', 'custom_neighborhoods'], ['Mark', 'territorial_marks'], ['Decision', 'intelligence_decisions'], ['Relation', 'business_relations']]) {
   const cols = new Set((await db.query('select column_name c from information_schema.columns where table_name=$1', [table])).rows.map(x => x.c));
   const missing = ['id', 'updatedAt', 'deleted', ...fields(type)].map(f => f.replace(/[A-Z]/g, c => '_' + c.toLowerCase())).filter(c => !cols.has(c));
   assert.deepEqual(missing, [], table);
@@ -51,3 +51,10 @@ ok('campos da aplicação correspondem às colunas');
 // Integridade entre organizações: não se pode ligar uma visita à empresa de outra organização.
 await db.exec('reset role'); await db.exec(`insert into businesses(id,organization_id,name) values ('org1-empresa','${o1}','X')`); await as(b);
 await assert.rejects(db.query(`insert into business_visits(id,organization_id,business_id,date) values ('x','${o2}','org1-empresa','2026-12-01')`)); ok('visita não aponta para empresa de outra organização');
+
+await as(a);
+const decide = status => db.query(`insert into intelligence_decisions(id,organization_id,rec_id,title,status) values ('d1',$1,'r','t',$2) on conflict (organization_id,id) do update set status=excluded.status, updated_at=now()`, [o1, status]);
+await db.exec('reset role'); await db.exec(`update profiles set role='field' where id='${a}'`); await as(a);
+await assert.rejects(decide('aprovada')); ok('operador de campo não aprova recomendações');
+await db.exec('reset role'); await db.exec(`update profiles set role='director' where id='${a}'`); await as(a); await decide('aprovada'); ok('director aprova');
+await as(b); assert.equal((await db.query('select * from intelligence_decisions')).rows.length, 0); ok('decisões isoladas por organização');

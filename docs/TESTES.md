@@ -28,3 +28,6 @@ O fluxo cobre: leitura de dados antigos, importação de limites, atribuição a
 - `npm run build`: passou. `npm test`: 21 testes unitários e testes SQL (migrations 001–004 em PGlite local) passaram.
 - `tests/e2e.py` (Chromium): android, iphone-tamanho e desktop passaram.
 - Não testado: Safari/iPhone real, MozGIS/OSM reais, Supabase real, GPS real, activação visual das novas camadas do mapa, reagendamento de visitas no navegador (coberto por teste unitário).
+
+## 31-12-2026 (noite)
+- build, 25 testes unitários, testes SQL (001–005) e e2e Chromium (android, iphone-tamanho, desktop) passaram.

@@ -237,6 +237,13 @@ def run(p, engine, name, opts):
     page.screenshot(path=f'tests/shots/{name}-relatorios.png')
     more('Oportunidades'); page.locator('.kanban').wait_for(); page.screenshot(path=f'tests/shots/{name}-pipeline.png')
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
+    # inteligência e decisões
+    more('Inteligência'); page.get_by_role('button', name='Qual é o estado actual do levantamento territorial?').click(); page.locator('[aria-label=Resposta] table').wait_for()
+    for tab in ['Comparar', 'Cenários', 'Relações', 'Memória', 'Qualidade']: page.get_by_role('tab', name=tab).click()
+    more('Decisões'); first = page.locator('.rec').first; first.get_by_role('button', name='Aprovar e criar tarefa').click()
+    d = page.locator('.decision').first; d.get_by_label('Resultado obtido').fill('Feito (teste)'); d.get_by_role('button', name='Registar resultado').click()
+    page.get_by_text('Retorno por regra').wait_for(); page.screenshot(path=f'tests/shots/{name}-decisoes.png')
+    assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
     nav('Prospecção')
     overflow = page.evaluate('document.documentElement.scrollWidth - window.innerWidth'); assert overflow <= 0, overflow
     assert not errors, errors

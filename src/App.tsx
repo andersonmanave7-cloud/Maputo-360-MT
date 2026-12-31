@@ -20,16 +20,17 @@ import { Districts, Neighbourhoods, Sel, Streets, TerritoryPanel } from './scree
 import { Reports, Settings } from './screens/Admin';
 import { Center } from './screens/Center';
 import { Pipeline, Tasks } from './screens/Work';
+import { Decisions, Workspace } from './screens/Intelligence';
 import { PLANNED } from './types';
 import { phaseOf, priorityOf } from './lib/workflow';
 import { alerts } from './lib/reports';
 
-const PAGES = { geral: 'Centro de comando', mapa: 'Mapa', expansao: 'Expansão', distritos: 'Distritos', bairros: 'Bairros', ruas: 'Ruas', empresas: 'Empresas', registar: 'Registar', prospeccao: 'Prospecção', oportunidades: 'Oportunidades', tarefas: 'Tarefas', custos: 'Custos', relatorios: 'Relatórios', config: 'Configurações', mais: 'Mais' } as const;
+const PAGES = { geral: 'Centro de comando', mapa: 'Mapa', expansao: 'Expansão', distritos: 'Distritos', bairros: 'Bairros', ruas: 'Ruas', empresas: 'Empresas', registar: 'Registar', prospeccao: 'Prospecção', oportunidades: 'Oportunidades', tarefas: 'Tarefas', inteligencia: 'Inteligência', decisoes: 'Decisões', custos: 'Custos', relatorios: 'Relatórios', config: 'Configurações', mais: 'Mais' } as const;
 type Page = keyof typeof PAGES;
 const ICON: Partial<Record<Page, string>> = { mapa: '◎', prospeccao: '➚', registar: '＋', empresas: '▦', mais: '≡' };
 const BOTTOM: Page[] = ['mapa', 'prospeccao', 'registar', 'empresas', 'mais'];
-const SIDE: Page[] = ['geral', 'mapa', 'expansao', 'distritos', 'bairros', 'ruas', 'empresas', 'registar', 'prospeccao', 'oportunidades', 'tarefas', 'custos', 'relatorios', 'config'];
-const MORE: Page[] = ['geral', 'expansao', 'distritos', 'bairros', 'ruas', 'oportunidades', 'tarefas', 'custos', 'relatorios', 'config'];
+const SIDE: Page[] = ['geral', 'mapa', 'inteligencia', 'decisoes', 'expansao', 'distritos', 'bairros', 'ruas', 'empresas', 'registar', 'prospeccao', 'oportunidades', 'tarefas', 'custos', 'relatorios', 'config'];
+const MORE: Page[] = ['geral', 'inteligencia', 'decisoes', 'expansao', 'distritos', 'bairros', 'ruas', 'oportunidades', 'tarefas', 'custos', 'relatorios', 'config'];
 
 export default function App() {
   const [initial] = useState(load);
@@ -172,6 +173,8 @@ export default function App() {
     if (openId) return <BusinessDetail key={openId} {...ctx} id={openId} back={() => setOpen('')} />;
     switch (page) {
       case 'geral': return <Center {...ctx} show={show} go={p => go(p as Page)} />;
+      case 'inteligencia': return <Workspace {...ctx} />;
+      case 'decisoes': return <Decisions {...ctx} />;
       case 'tarefas': return <Tasks {...ctx} />;
       case 'expansao': return <Expansion {...ctx} show={show} />;
       case 'distritos': return <Districts {...ctx} show={show} listCompanies={listCompanies} />;
