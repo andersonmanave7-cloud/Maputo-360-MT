@@ -8,7 +8,7 @@ export const now = () => new Date().toISOString();
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(new Date());
 export const empty = (): DB => ({ version: 2, businesses: [], visits: [], opportunities: [], expenses: [], territories: [], tasks: [], surveys: [], criteria: [], extraBairros: [], marks: [], log: [] });
 
-const OLD: Record<string, Stage> = { 'Identificado': 'Identificada', 'Por contactar': 'Identificada', 'Por visitar': 'Identificada', 'Contactado': 'Contactada', 'Qualificado': 'Oportunidade', 'Interessada': 'Oportunidade', 'Reunião marcada': 'Visita agendada', 'Proposta enviada': 'Proposta', 'Em negociação': 'Negociação', 'Conquistado': 'Cliente', 'Perdido': 'Perdida' };
+const OLD: Record<string, Stage> = { 'Identificado': 'Identificada', 'Por visitar': 'Por contactar', 'Contactado': 'Contactada', 'Qualificado': 'Oportunidade', 'Interessada': 'Oportunidade', 'Reunião marcada': 'Visita agendada', 'Proposta enviada': 'Proposta', 'Em negociação': 'Negociação', 'Conquistado': 'Cliente', 'Perdido': 'Perdida' };
 export const districtOf = (bairro: string) => DISTRICTS.find(d => d.bairros.includes(bairro))?.name ?? '';
 export const blankBusiness = (): Business => ({
   id: '', updatedAt: '', name: '', legalName: '', sector: '', subsector: '', district: '', bairro: '', street: '', lat: null, lng: null,
@@ -24,10 +24,10 @@ export function parse(text: string): DB {
   return {
     ...empty(), ...raw, version: 2,
     businesses: raw.businesses.map((b: any) => stamp({ ...blankBusiness(), ...b, stage: STAGES.includes(b.stage) ? b.stage : OLD[b.stage] ?? 'Identificada', district: b.district && b.district !== 'Por classificar' ? b.district : districtOf(b.bairro) })),
-    visits: raw.visits.map((v: any) => stamp({ channel: 'Visita', time: '', status: 'realizada', responsible: '', result: '', need: '', notes: '', minutes: 0, nextAction: '', nextDate: '', ...v })),
-    opportunities: raw.opportunities.map(stamp),
+    visits: raw.visits.map((v: any) => stamp({ channel: 'Visita', time: '', status: 'realizada', responsible: '', result: '', need: '', notes: '', minutes: 0, nextAction: '', nextDate: '', objective: '', visitType: '', photos: [], ...v })),
+    opportunities: raw.opportunities.map((o: any) => stamp({ phase: '', need: '', owner: '', nextAction: '', due: '', closedAt: '', lossReason: '', history: [], ...o })),
     expenses: raw.expenses.map((e: any) => stamp({ district: districtOf(e.bairro), visitId: '', responsible: '', note: '', ...e })),
-    territories: (raw.territories || []).map(stamp), tasks: (raw.tasks || []).map(stamp), surveys: (raw.surveys || []).map(stamp), criteria: (raw.criteria || []).map(stamp),
+    territories: (raw.territories || []).map(stamp), tasks: (raw.tasks || []).map((t: any) => stamp({ priority: '', owner: '', started: false, businessId: '', opportunityId: '', comments: [], history: [], ...t })), surveys: (raw.surveys || []).map(stamp), criteria: (raw.criteria || []).map(stamp),
     extraBairros: (raw.extraBairros || []).map(stamp), marks: (raw.marks || []).map(stamp),
   };
 }

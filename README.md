@@ -18,7 +18,7 @@ O projecto `maputo-360-mt` já está ligado a este repositório; `vercel.json` d
 
 ## Ligar o Supabase (ainda não ligado)
 1. Criar um projecto (o plano gratuito limita os projectos activos).
-2. SQL Editor: executar por ordem `001_schema.sql`, `002_security.sql` e `003_integridade.sql` de `supabase/migrations/` (ou `supabase db push`).
+2. SQL Editor: executar por ordem `001_schema.sql`, `002_security.sql`, `003_integridade.sql` e `004_crm_pipeline_tarefas.sql` de `supabase/migrations/` (ou `supabase db push`).
 3. Authentication: criar o utilizador e **desactivar o registo público**.
 4. Criar a organização e o perfil (substitua o email):
 

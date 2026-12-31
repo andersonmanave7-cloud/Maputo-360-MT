@@ -8,7 +8,7 @@ const db = new PGlite({ extensions: { postgis } });
 await db.exec(`create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true),'')::uuid $$;
 grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
-for (const f of ['001_schema.sql', '002_security.sql', '003_integridade.sql']) await db.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
+for (const f of ['001_schema.sql', '002_security.sql', '003_integridade.sql', '004_crm_pipeline_tarefas.sql']) await db.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const ok = m => console.log('ok -', m);
 ok('migrations aplicadas');
 

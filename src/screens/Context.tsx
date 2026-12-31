@@ -1,3 +1,4 @@
+import { PLANNED } from '../types';
 import { ReactNode, useState } from 'react';
 import { active, metrics } from '../lib/metrics';
 import { live, today } from '../lib/store';
@@ -25,7 +26,7 @@ export function TerritoryContext({ db, open, sel, children, listCompanies, addCo
   const list = active(db).filter(b => (sel.bairro ? b.bairro === sel.bairro : b.district === sel.district));
   const ids = new Set(list.map(b => b.id));
   const m = metrics(db, sel.bairro ? { bairro: sel.bairro } : { district: sel.district });
-  const pending = live(db.visits).filter(v => ids.has(v.businessId) && v.status === 'agendada').length;
+  const pending = live(db.visits).filter(v => ids.has(v.businessId) && PLANNED.includes(v.status)).length;
   const since = days ? new Date(Date.now() - days * 864e5).toISOString() : '';
   const events = [
     ...db.log.filter(l => l.text.includes(name)),

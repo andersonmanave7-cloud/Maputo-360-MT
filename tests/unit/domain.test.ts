@@ -76,6 +76,6 @@ describe('empresas e importação', () => {
   });
   it('lê uma cópia da versão 1', () => {
     const db = parse(JSON.stringify({ version: 1, businesses: [{ id: '1', name: 'A', stage: 'Por contactar', bairro: 'Coop' }], visits: [], opportunities: [], expenses: [] }));
-    expect([db.businesses[0].stage, db.businesses[0].district]).toEqual(['Identificada', 'KaMpfumu']);
+    expect([db.businesses[0].stage, db.businesses[0].district]).toEqual(['Por contactar', 'KaMpfumu']);
   });
 });

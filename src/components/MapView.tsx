@@ -10,7 +10,7 @@ import { stageColor } from '../lib/metrics';
 import { Camera, read, write } from '../lib/ui';
 import { area, distance, metres, Point, squareMetres } from '../lib/measure';
 
-export interface Flags { verified: boolean; opportunity: boolean; visited: boolean; pending: boolean }
+export interface Flags { verified: boolean; opportunity: boolean; visited: boolean; pending: boolean; client: boolean; tocontact: boolean; issue: boolean }
 export interface Focus { district?: string; bairro?: string; street?: string; point?: [number, number]; n: number }
 interface Props { restore?: { camera?: Camera; layers?: Record<string, boolean>; n: number }; onCamera?: (c: Camera, layers: Record<string, boolean>) => void; markNow?: number; fullscreen?: () => void; marks?: Mark[]; saveMark?: (m: Partial<Mark>, log: string) => boolean; statuses?: { districts: Record<string, Status>; bairros: Record<string, Status> }; flags?: Record<string, Flags>; surveys?: Record<string, string>; selected?: { district?: string; bairro?: string }; businesses: Business[]; layers: Layers; focus?: Focus; onOpen?: (id: string) => void; onSelect?: (s: { district?: string; bairro?: string; street?: string }) => void; pick?: (lat: number, lng: number) => void; start?: [number, number]; onView?: (bbox: [number, number, number, number]) => void }
 
@@ -32,7 +32,7 @@ export default function MapView(p: Props) {
   const [ready, setReady] = useState(false);
   const [msg, setMsg] = useState('A carregar o mapa…');
   const [panel, setPanel] = useState(false);
-  const [show, setShow] = useState(() => ({ districts: true, bairros: true, streets: true, companies: true, verified: false, opportunity: false, visited: false, pending: false, heat: false, COMPLETED: true, IN_PROGRESS: true, PENDING: true, sat: false, marks: true, ...(p.pick ? {} : read('layers', {})) }));
+  const [show, setShow] = useState(() => ({ districts: true, bairros: true, streets: true, companies: true, verified: false, opportunity: false, visited: false, pending: false, client: false, tocontact: false, issue: false, heat: false, COMPLETED: true, IN_PROGRESS: true, PENDING: true, sat: false, marks: true, ...(p.pick ? {} : read('layers', {})) }));
   const showRef = useRef(show); showRef.current = show;
   const [measure, setMeasure] = useState<Point[]>(); const measuring = useRef(false); measuring.current = !!measure;
   const [tilt, setTilt] = useState(false);
@@ -74,7 +74,7 @@ export default function MapView(p: Props) {
       m.addLayer({ id: 'clusters', type: 'circle', source: 'companies', filter: ['has', 'point_count'], paint: { 'circle-color': '#1677ff', 'circle-radius': ['step', ['get', 'point_count'], 15, 10, 20, 50, 26], 'circle-stroke-width': 4, 'circle-stroke-color': 'rgba(22,119,255,0.3)' } });
       m.addLayer({ id: 'cluster-count', type: 'symbol', source: 'companies', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: { 'text-color': '#fff' } });
       m.addLayer({ id: 'pins', type: 'circle', source: 'companies', filter: ['!', ['has', 'point_count']], paint: { 'circle-color': ['get', 'color'], 'circle-radius': 8, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
-      for (const [k, c, r] of [['verified', '#2ee6a6', 11], ['opportunity', '#E9A321', 14], ['visited', '#7db4ff', 17], ['pending', '#ff6b6b', 20]] as const)
+      for (const [k, c, r] of [['verified', '#2ee6a6', 11], ['opportunity', '#E9A321', 14], ['visited', '#7db4ff', 17], ['pending', '#ff6b6b', 20], ['client', '#72B99A', 13], ['tocontact', '#c4b5fd', 16], ['issue', '#ff3d81', 23]] as const)
         m.addLayer({ id: `flag-${k}`, type: 'circle', source: 'companies', filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', k], true]], layout: { visibility: 'none' }, paint: { 'circle-color': 'transparent', 'circle-radius': r, 'circle-stroke-width': 2, 'circle-stroke-color': c } });
       src('me-area'); src('marks'); src('mark-points');
       m.addLayer({ id: 'me-area', type: 'fill', source: 'me-area', paint: { 'fill-color': '#22d3ee', 'fill-opacity': 0.14 } });
@@ -173,7 +173,7 @@ export default function MapView(p: Props) {
     const vis = (ids: string[], on: boolean) => ids.forEach(i => m.getLayer(i) && m.setLayoutProperty(i, 'visibility', on ? 'visible' : 'none'));
     for (const k of ['districts', 'bairros'] as const) vis([`${k}-fill`, `${k}-line`, `${k}-glow`, `${k}-selected`, `${k}-name`], show[k]);
     vis(['streets-line', 'streets-glow'], show.streets); vis(['clusters', 'cluster-count', 'pins'], show.companies); vis(['heat'], show.heat); vis(['marks-fill', 'marks-line', 'marks-dot', 'marks-name'], show.marks); vis(['sat'], show.sat);
-    for (const k of ['verified', 'opportunity', 'visited', 'pending'] as const) vis([`flag-${k}`], show[k]);
+    for (const k of ['verified', 'opportunity', 'visited', 'pending', 'client', 'tocontact', 'issue'] as const) vis([`flag-${k}`], show[k]);
   }, [ready, show]);
 
   useEffect(() => {
@@ -243,7 +243,7 @@ export default function MapView(p: Props) {
       {!p.pick && <button type="button" className="btn" aria-expanded={panel} onClick={() => setPanel(!panel)}>Camadas</button>}
     </div>
     {panel && <div className="card layers">
-      {toggle('districts', 'Distritos')}{toggle('bairros', 'Bairros')}{toggle('streets', 'Ruas')}{toggle('companies', 'Empresas registadas')}{toggle('verified', 'Empresas verificadas')}{toggle('opportunity', 'Oportunidades')}{toggle('visited', 'Visitas realizadas')}{toggle('pending', 'Visitas pendentes')}{toggle('heat', 'Densidade empresarial')}{toggle('marks', 'Zonas marcadas')}{toggle('COMPLETED', 'Territórios concluídos')}{toggle('IN_PROGRESS', 'Territórios em expansão')}{toggle('PENDING', 'Territórios com pendências')}{SAT && toggle('sat', 'Satélite')}
+      {toggle('districts', 'Distritos')}{toggle('bairros', 'Bairros')}{toggle('streets', 'Ruas')}{toggle('companies', 'Empresas registadas')}{toggle('verified', 'Empresas verificadas')}{toggle('opportunity', 'Oportunidades')}{toggle('visited', 'Visitas realizadas')}{toggle('pending', 'Visitas pendentes')}{toggle('client', 'Clientes')}{toggle('tocontact', 'Por contactar')}{toggle('issue', 'Empresas com tarefas abertas')}{toggle('heat', 'Densidade empresarial')}{toggle('marks', 'Zonas marcadas')}{toggle('COMPLETED', 'Territórios concluídos')}{toggle('IN_PROGRESS', 'Territórios em expansão')}{toggle('PENDING', 'Territórios com pendências')}{SAT && toggle('sat', 'Satélite')}
     </div>}
     {draft && <form className="card markform stack" onSubmit={e => { e.preventDefault(); storeMark({ ...draft, name: draft.name!.trim() }, `Zona marcada: ${draft.name!.trim()}`); }}>
       <b>{draft.id ? 'Zona marcada' : me ? 'Marcar onde estou' : 'Marcar o centro do mapa'}</b>

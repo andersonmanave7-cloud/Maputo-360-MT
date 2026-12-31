@@ -4,53 +4,51 @@ import { DB } from '../types';
 import { DISTRICTS } from '../data/territory';
 import { live, parse, today, KEY } from '../lib/store';
 import { Layer, LayerId, Layers, fetchMozgis, importStreets, matchPolygons, removeLayer, saveLayer } from '../lib/geo';
-import { active, metrics, monthly, mzn, pct, priority, WEIGHTS, WeightKey } from '../lib/metrics';
+import { active, metrics, monthly, priority, WEIGHTS, WeightKey } from '../lib/metrics';
+import { PERIODS, range, report, REPORTS, toCsv } from '../lib/reports';
+import { xlsx } from '../lib/xlsx';
 import { absorb, Conflict, pending, snapshot, supabase, sync } from '../lib/sync';
 import { read, write } from '../lib/ui';
 import { load, upsert } from '../lib/store';
 import { planImport } from '../lib/csv';
 import { fetchOsmBoundaries } from '../lib/geo';
-import { Bars, Input, Select, Stat } from '../components/ui';
+import { Bars, Input, Select } from '../components/ui';
 import { Ctx } from './Companies';
 
-export function Overview({ db }: Ctx) {
-  const m = metrics(db), t = today();
-  const day = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(new Date(iso));
-  return <div className="stack"><h1>Visão geral</h1>
-    <p className="hint">Só registos reais introduzidos pela MULT TRADE. Estimativas estão assinaladas.</p>
-    <h2>Hoje</h2><div className="grid"><Stat label="Empresas registadas" value={active(db).filter(b => b.createdAt && day(b.createdAt) === t).length} /><Stat label="Visitas" value={live(db.visits).filter(v => v.date === t && v.status === 'realizada' && v.channel === 'Visita').length} /></div>
-    <h2>Comercial</h2><div className="grid"><Stat label="Empresas" value={m.companies} /><Stat label="Visitadas" value={m.visited} /><Stat label="Qualificadas" value={m.qualified} /><Stat label="Clientes" value={m.clients} /><Stat label="Conversão" value={pct(m.conversion)} /><Stat label="Cobertura" value={pct(m.coverage)} /></div>
-    <h2>Valores (não se somam entre si)</h2><div className="grid"><Stat label="Pipeline aberto" value={mzn(m.pipeline)} /><Stat label="Esperado (estimativa)" value={m.open ? mzn(m.expected) : null} /><Stat label="Contratado" value={mzn(m.contracted)} /><Stat label="Recebido" value={mzn(m.received)} /></div>
-    <h2>Por distrito</h2><Bars rows={DISTRICTS.map(d => [d.name, metrics(db, { district: d.name }).companies])} />
-  </div>;
-}
-
-export function download(name: string, text: string, type: string) {
+export function download(name: string, text: BlobPart, type: string) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-const csv = (rows: unknown[][]) => '\ufeff' + rows.map(r => r.map(c => { let s = String(c ?? ''); if (/^[=+\-@]/.test(s) && typeof c === 'string') s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }).join(';')).join('\n');
-
 export function Reports({ db, bairros }: Ctx) {
   const [weights, setW] = useState(() => Object.fromEntries(Object.entries(WEIGHTS).map(([k, v]) => [k, v[1]])) as Record<WeightKey, number>);
+  const [type, setType] = useState(REPORTS[0]);
   const [period, setPeriod] = useState('Todo o período');
-  const days = ({ 'Últimos 7 dias': 7, 'Últimos 30 dias': 30, 'Últimos 90 dias': 90 } as Record<string, number>)[period];
-  const since = days ? new Date(Date.now() - days * 864e5).toISOString().slice(0, 10) : '';
-  const made = active(db).filter(b => b.createdAt.slice(0, 10) >= since);
-  const count = (key: (b: (typeof made)[number]) => string): [string, number][] => Object.entries(made.reduce<Record<string, number>>((a, b) => ((a[key(b) || 'Sem dados'] = (a[key(b) || 'Sem dados'] || 0) + 1), a), {})).sort((a, b) => b[1] - a[1]).slice(0, 15);
+  const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  const [district, setDistrict] = useState(''); const [bairro, setBairro] = useState('');
+  const r = range(period, from, to);
+  const table = report(db, type, r, { district, bairro });
+  const file = `${type.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\W+/g, '-')}-${today()}`;
   const rank = priority(db, DISTRICTS.flatMap(d => bairros(d.name)), weights);
-  const companies = () => download(`empresas-${today()}.csv`, csv([['Nome', 'Sector', 'Distrito', 'Bairro', 'Rua', 'Telefone', 'WhatsApp', 'Email', 'Contacto', 'Estado', 'Latitude', 'Longitude', 'Registo'], ...active(db).map(b => [b.name, b.sector, b.district, b.bairro, b.street, b.phone, b.whatsapp, b.email, b.contact, b.stage, b.lat, b.lng, b.createdAt.slice(0, 10)])]), 'text/csv');
-  const districts = () => download(`distritos-${today()}.csv`, csv([['Distrito', 'Empresas', 'Visitadas', 'Oportunidades abertas', 'Clientes', 'Despesa MZN', 'Pipeline MZN'], ...DISTRICTS.map(d => { const m = metrics(db, { district: d.name }); return [d.name, m.companies, m.visited, m.open, m.clients, m.cost, m.pipeline]; })]), 'text/csv');
   return <div className="stack"><h1>Relatórios</h1>
-    <div className="row wrap"><button className="btn" onClick={companies}>Empresas (CSV)</button><button className="btn" onClick={districts}>Distritos (CSV)</button><button className="btn" onClick={() => print()}>Imprimir / PDF</button></div>
-    <Select label="Período (empresas registadas)" value={period} onChange={setPeriod} options={['Todo o período', 'Últimos 7 dias', 'Últimos 30 dias', 'Últimos 90 dias']} />
-    <p className="hint">Conta só o que a MULT TRADE registou, não o total do mercado. Visitas no período: {live(db.visits).filter(v => v.channel === 'Visita' && v.status === 'realizada' && v.date >= since).length}.</p>
-    <h2>Por distrito</h2><Bars rows={count(b => b.district)} /><h2>Por bairro</h2><Bars rows={count(b => b.bairro)} /><h2>Por sector</h2><Bars rows={count(b => b.sector)} />
-    <h2>Evolução mensal: visitas</h2><Bars rows={monthly(db).map(([k, v]) => [k, v.visits])} />
+    <Select label="Relatório" value={type} onChange={setType} options={REPORTS} />
+    <Select label="Período" value={period} onChange={setPeriod} options={PERIODS} />
+    {period === 'Personalizado' && <div className="row"><Input label="De" type="date" value={from} onChange={setFrom} /><Input label="Até" type="date" value={to} onChange={setTo} /></div>}
+    <div className="row wrap"><Select label="Distrito" value={district} onChange={d => { setDistrict(d); setBairro(''); }} options={DISTRICTS.map(d => d.name)} placeholder="Toda a cidade" />{district && <Select label="Bairro" value={bairro} onChange={setBairro} options={bairros(district)} placeholder="Todos" />}</div>
+    <div className="row wrap">
+      <button className="btn" onClick={() => download(`${file}.csv`, toCsv(table), 'text/csv')}>CSV</button>
+      <button className="btn" onClick={() => download(`${file}.xlsx`, xlsx(table.head, table.rows), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}>Excel</button>
+      <button className="btn" onClick={() => print()}>Imprimir / PDF</button>
+    </div>
+    <p className="hint">{type} · {period} · {bairro || district || 'Toda a cidade'} · {table.rows.length} linhas. Conta só o que a MULT TRADE registou.</p>
+    {!table.rows.length ? <p className="card hint">Ainda sem dados para este relatório.</p> : <div className="card scroll"><table><thead><tr>{table.head.map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{table.rows.slice(0, 200).map((row, i) => <tr key={i}>{row.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table></div>}
+    {table.rows.length > 200 && <p className="hint">A mostrar 200 linhas. A exportação leva todas.</p>}
+    <div className="noprint stack">
+    <h2>Evolução mensal: visitas</h2><Bars rows={monthly(db, district).map(([k, v]) => [k, v.visits])} />
     <h2>Prioridade dos bairros</h2><p className="hint">Índice de apoio à decisão, não previsão de vendas.</p>
     {!rank.length && <p className="card hint">Dados insuficientes: registe empresas em pelo menos dois bairros.</p>}
     {rank.slice(0, 15).map(r => <div className="card row between" key={r.name}><span><b>{r.name}</b><small className="block">{r.sample} empresas · confiança {r.confidence} · {Math.round(r.cover * 100)}% dos pesos com dados</small></span><b>{r.score}</b></div>)}
     <details className="card"><summary>Pesos do índice</summary>{(Object.keys(WEIGHTS) as WeightKey[]).map(k => <label className="fieldbox" key={k}><span>{WEIGHTS[k][0]}: {weights[k]}</span><input type="range" min="0" max="50" value={weights[k]} onChange={e => setW({ ...weights, [k]: +e.target.value })} /></label>)}</details>
+    </div>
   </div>;
 }
 

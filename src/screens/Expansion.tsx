@@ -1,3 +1,4 @@
+import { PLANNED } from '../types';
 import { useState } from 'react';
 import { DB } from '../types';
 import { live, now, today, upsert } from '../lib/store';
@@ -49,7 +50,7 @@ export function Operation({ db, save, district, bairro = '' }: { db: DB; save: (
     <div className="grid">
       <Stat label="Ruas identificadas" value={streets.length} /><Stat label="Ruas levantadas" value={streets.filter(s => s.survey === 'Levantada').length} />
       <Stat label="Empresas identificadas" value={companies.length} /><Stat label="Empresas verificadas" value={companies.filter(b => b.validation === 'Verificada').length} />
-      <Stat label="Visitas realizadas" value={m.visits} /><Stat label="Visitas pendentes" value={live(db.visits).filter(v => ids.has(v.businessId) && v.status === 'agendada').length} />
+      <Stat label="Visitas realizadas" value={m.visits} /><Stat label="Visitas pendentes" value={live(db.visits).filter(v => ids.has(v.businessId) && PLANNED.includes(v.status)).length} />
       <Stat label="Contactos com telefone" value={m.withPhone} /><Stat label="Oportunidades abertas" value={m.open} />
       <Stat label="Tarefas concluídas" value={tasks.filter(t => t.done).length} /><Stat label="Tarefas pendentes" value={tasks.filter(t => !t.done).length} />
     </div>

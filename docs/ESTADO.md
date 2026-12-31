@@ -17,3 +17,22 @@ Fase Zero do Master Prompt: ver `MASTER_AUDIT.md`. Da Fase 1 (dados e sincroniza
 - Vários contactos por empresa; gestão de utilizadores na aplicação.
 - Funcionamento sem internet do mapa base.
 - Províncias: o modelo é municipal; falta a tabela de municípios antes de Matola, Beira e Nampula.
+
+## Ronda de 31-12-2026 (Master Prompt, sem GitHub nem contas externas)
+### Concluído
+- Centro de comando: indicadores por período e território (cada um abre os registos), alertas, actividade, estado da sincronização.
+- Oportunidades: 8 fases, necessidade, responsável, próximo passo, prazo, motivo de perda, histórico, conversão em cliente.
+- Visitas: 6 estados, tipo, objectivo, fotografia, reagendar, converter em oportunidade.
+- Tarefas: prioridade, responsável, estado, comentários, histórico, ligação a empresa/território.
+- CRM: novos estados comerciais, sector Agricultura, filtros por dimensão e responsável.
+- Camadas: clientes, por contactar, empresas com tarefas abertas.
+- Pesquisa: contactos, visitas, oportunidades, tarefas, responsáveis.
+- Relatórios: 13 tipos com período e território; CSV, Excel (.xlsx) e impressão/PDF.
+### Não concluído
+- Notificações fora da aplicação (push, email) e automações: exigem servidor.
+- Equipa com contas e atribuições: os responsáveis são texto livre.
+- Assistente de IA: exige servidor e chave paga.
+- Camada de infraestruturas e satélite: sem fonte de dados.
+### Dependências externas e limitações cartográficas
+- Limites e ruas: MozGIS/OpenStreetMap no navegador do utilizador, ou GeoJSON importado. Não há polígonos incluídos nem inventados.
+- Sincronização: exige um projecto Supabase e as migrations 001 a 004 (nenhuma executada em produção).

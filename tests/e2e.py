@@ -77,7 +77,7 @@ def run(p, engine, name, opts):
     assert page.get_by_label('Estado comercial').input_value() == 'Visitada'
     page.get_by_label('Valor potencial (MZN)').fill('10000'); page.get_by_role('button', name='Criar oportunidade').click()
     assert page.get_by_label('Estado comercial').input_value() == 'Oportunidade'
-    page.get_by_label('Situação').select_option('ganha')
+    page.get_by_label('Fase').select_option('Fechada — ganha')
     assert page.get_by_label('Estado comercial').input_value() == 'Cliente'
     page.screenshot(path=f'tests/shots/{name}-ficha.png', full_page=True)
     # duplicado bloqueado
@@ -212,11 +212,31 @@ def run(p, engine, name, opts):
     # persistência após recarregar, arquivo, exportação
     page.reload(); nav('Empresas'); page.get_by_text('Loja Teste').click(); page.get_by_role('button', name='Arquivar empresa').click(); nav('Empresas')
     assert page.locator('.item', has_text='Loja Teste').count() == 0
-    more('Visão geral'); page.screenshot(path=f'tests/shots/{name}-geral.png')
+    more('Centro de comando'); page.screenshot(path=f'tests/shots/{name}-geral.png')
     more('Configurações')
     with page.expect_download() as dl: page.get_by_role('button', name='Exportar cópia').click()
     data = json.load(open(dl.value.path())); assert data['version'] == 2 and len(data['businesses']) == 12, len(data['businesses'])
     for label in ['Distritos', 'Bairros', 'Relatórios', 'Oportunidades']: more(label); page.get_by_role('heading', name=label if label != 'Oportunidades' else 'Oportunidades', level=1).wait_for()
+    # centro de comando: indicador abre os registos
+    more('Centro de comando'); page.get_by_label('Período').select_option('Todo o período')
+    page.locator('.indicators button', has_text='Empresas registadas').click(); page.locator('[aria-label=Detalhe] .item').first.wait_for()
+    page.screenshot(path=f'tests/shots/{name}-comando.png', full_page=True)
+    # tarefas
+    more('Tarefas'); page.get_by_label('Título da tarefa').fill('Tarefa de TESTE'); page.get_by_label('Prioridade', exact=True).select_option('Alta'); page.get_by_label('Responsável pela tarefa').fill('Ana Teste')
+    page.get_by_role('button', name='Criar tarefa').click(); card = page.locator('.task', has_text='Tarefa de TESTE'); card.get_by_role('button', name='Começar').click()
+    card.locator('summary').click(); card.get_by_label('Novo comentário').fill('Comentário de teste'); card.get_by_label('Novo comentário').press('Enter'); card.get_by_text('Comentário de teste').wait_for()
+    page.screenshot(path=f'tests/shots/{name}-tarefas.png', full_page=True)
+    # relatórios: CSV e Excel
+    more('Relatórios'); page.get_by_label('Relatório').select_option('Empresas registadas')
+    with page.expect_download() as x: page.get_by_role('button', name='Excel', exact=True).click()
+    import openpyxl
+    rows = list(openpyxl.load_workbook(x.value.path() and io.BytesIO(open(x.value.path(), 'rb').read())).active.values)
+    assert rows[0][0] == 'Nome' and len(rows) > 5, rows[:2]
+    with page.expect_download() as c: page.get_by_role('button', name='CSV', exact=True).click()
+    assert 'CSV Teste' in open(c.value.path(), encoding='utf-8-sig').read()
+    page.screenshot(path=f'tests/shots/{name}-relatorios.png')
+    more('Oportunidades'); page.locator('.kanban').wait_for(); page.screenshot(path=f'tests/shots/{name}-pipeline.png')
+    assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
     nav('Prospecção')
     overflow = page.evaluate('document.documentElement.scrollWidth - window.innerWidth'); assert overflow <= 0, overflow
     assert not errors, errors

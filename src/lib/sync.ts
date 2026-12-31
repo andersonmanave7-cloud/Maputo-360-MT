@@ -9,7 +9,7 @@ export const supabase: SupabaseClient | null = url && key ? createClient(url, ke
 export const TABLES: Record<Collection, string> = { businesses: 'businesses', visits: 'business_visits', opportunities: 'sales_opportunities', expenses: 'prospecting_costs', territories: 'territorial_operations', tasks: 'territorial_tasks', surveys: 'territory_surveys', criteria: 'territorial_criteria', extraBairros: 'custom_neighborhoods', marks: 'territorial_marks' };
 const snake = (s: string) => s.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
 const camel = (s: string) => s.replace(/_(\w)/g, (_, c) => c.toUpperCase());
-const DATES = ['date', 'nextDate', 'due', 'startedAt', 'validatedAt', 'doneAt'];
+const DATES = ['date', 'nextDate', 'due', 'startedAt', 'validatedAt', 'doneAt', 'closedAt'];
 export const toRow = (r: any, org: string) => ({ organization_id: org, ...Object.fromEntries(Object.entries(r).map(([k, v]) => [snake(k), DATES.includes(k) && v === '' ? null : v])), deleted: !!r.deleted });
 export const fromRow = (r: any) => Object.fromEntries(Object.entries(r).filter(([k]) => !['organization_id', 'location', 'created_by', 'synced_at'].includes(k)).map(([k, v]) => [camel(k), v === null && k !== 'lat' && k !== 'lng' ? '' : v]));
 

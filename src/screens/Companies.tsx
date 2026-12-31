@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useState } from 'react';
-import { Business, DB, SECTORS, SERVICES, SIZES, ORIGINS, STAGES, Stage, Visit, VALIDATIONS, POTENTIALS, CHANNELS } from '../types';
+import { Business, DB, SECTORS, SERVICES, SIZES, ORIGINS, STAGES, Stage, Visit, VALIDATIONS, POTENTIALS, CHANNELS, VISIT_STATUSES, VISIT_TYPES, PLANNED } from '../types';
 import { DISTRICTS, norm } from '../data/territory';
 import { blankBusiness, districtOf, duplicates, live, now, today, upsert, uid } from '../lib/store';
 import { Layers, locate } from '../lib/geo';
@@ -7,9 +7,17 @@ import { mzn, stageColor } from '../lib/metrics';
 import { Field, Input, Select } from '../components/ui';
 import MapView from '../components/MapView';
 import { read, write } from '../lib/ui';
+import { changeVisit, createOpportunity, recordVisit } from '../lib/workflow';
+import { OpportunityCard } from './Work';
 
 export interface Ctx { db: DB; save: (d: DB) => boolean; layers: Layers; bairros: (district?: string) => string[]; open: (id: string) => void }
 const DRAFT = 'm360.draft';
+
+async function compress(file: File) {
+  const img = await createImageBitmap(file); const k = Math.min(1, 900 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.7);
+}
 
 export function BusinessForm({ db, save, layers, bairros, initial, preset, done }: Ctx & { initial?: Business; preset?: Partial<Business>; done: (id: string) => void }) {
   const [f, setF] = useState<Business>(() => { if (initial) return initial; try { return { ...blankBusiness(), ...JSON.parse(localStorage.getItem(DRAFT) || '{}'), ...preset }; } catch { return { ...blankBusiness(), ...preset }; } });
@@ -23,9 +31,7 @@ export function BusinessForm({ db, save, layers, bairros, initial, preset, done 
   const valid = f.name.trim() && f.sector && f.bairro;
   const photo = async (file?: File) => {
     if (!file) return;
-    const img = await createImageBitmap(file); const k = Math.min(1, 900 / Math.max(img.width, img.height));
-    const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    setF(x => ({ ...x, photos: [...x.photos, c.toDataURL('image/jpeg', 0.7)] }));
+    const url = await compress(file); setF(x => ({ ...x, photos: [...x.photos, url] }));
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault(); if (!valid || (dups.length && !force)) return;
@@ -74,10 +80,10 @@ export function BusinessForm({ db, save, layers, bairros, initial, preset, done 
 export function BusinessDetail(ctx: Ctx & { id: string; back: () => void }) {
   const { db, save, id, back } = ctx;
   const b = db.businesses.find(x => x.id === id && !x.deleted);
-  const blank = { channel: 'Visita', date: today(), time: '', status: 'realizada' as Visit['status'], responsible: '', result: '', need: '', notes: '', minutes: 0, nextAction: '', nextDate: '' };
+  const blank = { channel: 'Visita', date: today(), time: '', status: 'realizada' as Visit['status'], responsible: '', result: '', need: '', notes: '', minutes: 0, nextAction: '', nextDate: '', objective: '', visitType: VISIT_TYPES[0], photos: [] as string[] };
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(blank);
-  const [o, setO] = useState({ service: SERVICES[0], value: '', probability: '30' });
+  const [o, setO] = useState({ service: SERVICES[0], value: '', probability: '30', need: '' });
   const [msg, setMsg] = useState('');
   if (!b) return <button className="btn" onClick={back}>Voltar</button>;
   if (edit) return <><button className="btn" onClick={() => setEdit(false)}>Cancelar edição</button><BusinessForm {...ctx} initial={b} done={() => setEdit(false)} /></>;
@@ -85,16 +91,10 @@ export function BusinessDetail(ctx: Ctx & { id: string; back: () => void }) {
   const visits = live(db.visits).filter(x => x.businessId === id).sort((a, c) => (c.date + c.time).localeCompare(a.date + a.time));
   const opps = live(db.opportunities).filter(x => x.businessId === id);
   const addVisit = () => {
-    let d = upsert(db, 'visits', { ...v, businessId: id });
-    const visit = v.channel === 'Visita';
-    const next: Stage | '' = !visit ? (b.stage === 'Identificada' ? 'Contactada' : '') : v.status === 'agendada' ? (['Identificada', 'Contactada'].includes(b.stage) ? 'Visita agendada' : '') : ['Identificada', 'Contactada', 'Visita agendada'].includes(b.stage) ? 'Visitada' : '';
-    d = patch(next ? { stage: next } : {}, v.status === 'agendada' ? `${v.channel} agendado para ${v.date}` : `${v.channel} registado em ${v.date}`, d);
-    if (save(d)) { setV(blank); setMsg(visit ? 'Visita gravada.' : 'Contacto gravado.'); }
+    if (save(recordVisit(db, id, v))) { setV(blank); setMsg(v.channel === 'Visita' ? 'Visita gravada.' : 'Contacto gravado.'); }
   };
   const addOpp = () => {
-    let d = upsert(db, 'opportunities', { businessId: id, service: o.service, value: +o.value, probability: Math.min(100, Math.max(0, +o.probability || 0)), status: 'aberta', received: 0, createdAt: today() });
-    d = patch({ qualified: true, ...(['Identificada', 'Contactada', 'Visita agendada', 'Visitada'].includes(b.stage) ? { stage: 'Oportunidade' as Stage } : {}) }, 'Oportunidade criada', d);
-    if (save(d)) { setO({ ...o, value: '' }); setMsg('Oportunidade criada.'); }
+    if (save(createOpportunity(db, id, { service: o.service, value: +o.value, probability: Math.min(100, Math.max(0, +o.probability || 0)), need: o.need }))) { setO({ ...o, value: '', need: '' }); setMsg('Oportunidade criada.'); }
   };
   const wa = b.whatsapp.replace(/\D/g, '');
   return <div className="stack">
@@ -116,33 +116,39 @@ export function BusinessDetail(ctx: Ctx & { id: string; back: () => void }) {
     <h2>Visita ou contacto</h2>
     <div className="card stack">
       <Select label="Canal" value={v.channel} onChange={channel => setV({ ...v, channel })} options={CHANNELS} />
-      <Select label="Tipo" value={v.status} onChange={s => setV({ ...v, status: s as Visit['status'] })} options={['realizada', 'agendada']} />
+      <Select label="Estado da visita" value={v.status} onChange={s => setV({ ...v, status: s as Visit['status'] })} options={VISIT_STATUSES} />
+      <Select label="Tipo de visita" value={v.visitType} onChange={visitType => setV({ ...v, visitType })} options={VISIT_TYPES} />
+      <Input label="Objectivo" value={v.objective} onChange={objective => setV({ ...v, objective })} />
       <div className="row"><Input label="Data" type="date" value={v.date} onChange={date => setV({ ...v, date })} /><Input label="Hora" type="time" value={v.time} onChange={time => setV({ ...v, time })} /></div>
       <Input label="Responsável" value={v.responsible} onChange={responsible => setV({ ...v, responsible })} />
       {v.status === 'realizada' && <><Input label="Resultado" value={v.result} onChange={result => setV({ ...v, result })} /><Input label="Necessidade observada" value={v.need} onChange={need => setV({ ...v, need })} /><Input label="Duração (minutos)" type="number" value={v.minutes || ''} onChange={m => setV({ ...v, minutes: Math.max(0, +m || 0) })} /></>}
       <Field label="Observações"><textarea rows={2} value={v.notes} onChange={e => setV({ ...v, notes: e.target.value })} /></Field>
       <Input label="Próxima acção" value={v.nextAction} onChange={nextAction => setV({ ...v, nextAction })} />
       <Input label="Data da próxima acção" type="date" value={v.nextDate} onChange={nextDate => setV({ ...v, nextDate })} />
+      <Field label="Fotografia da visita (só com autorização)"><input type="file" accept="image/*" onChange={async e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) { const url = await compress(file); setV(x => ({ ...x, photos: [...x.photos, url] })); } }} /></Field>
+      {v.photos.length > 0 && <small>{v.photos.length} fotografia(s) a anexar</small>}
       <button className="btn go" disabled={!v.date} onClick={addVisit}>Gravar {v.channel === 'Visita' ? 'visita' : 'contacto'}</button>
     </div>
-    {visits.map(x => <div className="card" key={x.id}>
-      <small>{x.channel} · {x.date} {x.time} · {x.status}{x.responsible && ` · ${x.responsible}`}</small>
-      <div>{[x.result, x.need, x.notes].filter(Boolean).join(' · ')}</div>
+    {visits.map(x => <div className="card stack" key={x.id}>
+      <small>{[x.channel, x.visitType, `${x.date} ${x.time}`.trim(), x.status, x.responsible].filter(Boolean).join(' · ')}</small>
+      <div>{[x.objective, x.result, x.need, x.notes].filter(Boolean).join(' · ')}</div>
+      {!!x.photos?.length && <div className="row wrap">{x.photos.map((s, i) => <img key={i} className="photo" src={s} alt="Fotografia da visita" />)}</div>}
       {x.nextDate && <small>Seguir a {x.nextDate}: {x.nextAction}</small>}
-      {x.status === 'agendada' && <div className="row"><button className="btn" onClick={() => save(patch(['Identificada', 'Contactada', 'Visita agendada'].includes(b.stage) ? { stage: 'Visitada' } : {}, 'Visita agendada realizada', upsert(db, 'visits', { id: x.id, status: 'realizada' })))}>Marcar realizada</button><button className="btn" onClick={() => save(upsert(db, 'visits', { id: x.id, status: 'cancelada' }))}>Cancelar</button></div>}
+      {PLANNED.includes(x.status) && <>
+        <div className="row wrap">{x.status !== 'em curso' && <button className="btn" onClick={() => save(changeVisit(db, x.id, { status: 'em curso' }))}>Iniciar</button>}<button className="btn" onClick={() => save(changeVisit(db, x.id, { status: 'realizada' }))}>Marcar realizada</button><button className="btn" onClick={() => save(changeVisit(db, x.id, { status: 'cancelada' }))}>Cancelar</button></div>
+        <Field label="Reagendar para"><input type="date" defaultValue={x.date} onBlur={e => e.target.value && e.target.value !== x.date && save(changeVisit(db, x.id, { status: 'reagendada', date: e.target.value }))} /></Field>
+      </>}
+      {x.status === 'realizada' && <button className="btn" onClick={() => { setO(c => ({ ...c, need: x.need || x.result })); document.getElementById('nova-oportunidade')?.scrollIntoView({ behavior: 'smooth' }); }}>Converter em oportunidade</button>}
     </div>)}
-    <h2>Oportunidades</h2>
+    <h2 id="nova-oportunidade">Oportunidades</h2>
     <div className="card stack">
       <Select label="Serviço" value={o.service} onChange={service => setO({ ...o, service })} options={SERVICES} />
       <Input label="Valor potencial (MZN)" type="number" inputMode="decimal" value={o.value} onChange={value => setO({ ...o, value })} />
       <Input label="Probabilidade estimada (%), hipótese sua" type="number" value={o.probability} onChange={probability => setO({ ...o, probability })} />
+      <Input label="Necessidade do cliente" value={o.need} onChange={need => setO({ ...o, need })} />
       <button className="btn go" disabled={!(+o.value > 0)} onClick={addOpp}>Criar oportunidade</button>
     </div>
-    {opps.map(x => <div className="card stack" key={x.id}>
-      <div className="row between"><span>{x.service}</span><b>{mzn(x.value)}</b></div>
-      <Select label="Situação" value={x.status} options={['aberta', 'ganha', 'perdida']} onChange={status => { const d = upsert(db, 'opportunities', { id: x.id, status: status as any }); save(status === 'ganha' ? patch({ stage: 'Cliente' }, 'Convertida em cliente', d) : d); }} />
-      {x.status === 'ganha' && <Field label="Valor já recebido (MZN)"><input type="number" min="0" defaultValue={x.received || ''} onBlur={e => save(upsert(db, 'opportunities', { id: x.id, received: Math.max(0, +e.target.value || 0) }))} /></Field>}
-    </div>)}
+    {opps.map(x => <OpportunityCard key={x.id} db={db} save={save} o={x} />)}
     <h2>Histórico</h2>
     <div className="card">{b.history.length ? [...b.history].reverse().map((h, i) => <div key={i}><small>{new Date(h.at).toLocaleString('pt-PT')}</small> {h.text}</div>) : <small>Sem histórico.</small>}</div>
     <button className="btn bad" onClick={() => confirm(b.archived ? `Repor “${b.name}”?` : `Arquivar “${b.name}”? Sai do mapa e dos indicadores, mas não é apagada.`) && save(patch({ archived: !b.archived }, b.archived ? 'Reposta do arquivo' : 'Arquivada'))}>{b.archived ? 'Repor do arquivo' : 'Arquivar empresa'}</button>
@@ -154,12 +160,13 @@ export function Companies({ db, open, initial }: Ctx & { initial?: { district?: 
   const [q, setQ] = useState(initial?.street || kept.q || '');
   const [sector, setSector] = useState(kept.sector || ''); const [stage, setStage] = useState(kept.stage || '');
   const [validation, setValidation] = useState(kept.validation || '');
+  const [size, setSize] = useState(kept.size || ''); const [owner, setOwner] = useState(kept.owner || '');
   const [district, setDistrict] = useState(initial?.district || kept.district || ''); const [bairro, setBairro] = useState(initial?.bairro || kept.bairro || '');
-  useEffect(() => write('filters', { q, sector, stage, validation, district, bairro }), [q, sector, stage, validation, district, bairro]);
+  useEffect(() => write('filters', { q, sector, stage, validation, district, bairro, size, owner }), [q, sector, stage, validation, district, bairro, size, owner]);
   const [archived, setArchived] = useState(false);
   const term = useDeferredValue(q);
   const all = live(db.businesses).filter(b => b.archived === archived);
-  const list = all.filter(b => (!sector || b.sector === sector) && (!stage || b.stage === stage) && (!validation || b.validation === validation) && (!district || b.district === district) && (!bairro || b.bairro === bairro) && norm(`${b.name} ${b.legalName} ${b.street} ${b.bairro} ${b.contact} ${b.phone}`).includes(norm(term)));
+  const list = all.filter(b => (!sector || b.sector === sector) && (!stage || b.stage === stage) && (!validation || b.validation === validation) && (!district || b.district === district) && (!bairro || b.bairro === bairro) && (!size || b.size === size) && (!owner || b.commercialOwner === owner) && norm(`${b.name} ${b.legalName} ${b.street} ${b.bairro} ${b.contact} ${b.phone}`).includes(norm(term)));
   return <div className="stack">
     <h1>Empresas</h1>
     <input type="search" aria-label="Pesquisar empresas" placeholder="Nome, rua, contacto ou telefone" value={q} onChange={e => setQ(e.target.value)} />
@@ -167,8 +174,10 @@ export function Companies({ db, open, initial }: Ctx & { initial?: { district?: 
     <Select value={sector} onChange={setSector} options={SECTORS} placeholder="Todos os sectores" />
     <Select value={stage} onChange={setStage} options={STAGES} placeholder="Todos os estados" />
     <Select value={validation} onChange={setValidation} options={VALIDATIONS} placeholder="Todas as validações" />
+    <Select value={size} onChange={setSize} options={SIZES} placeholder="Todas as dimensões" />
+    <Select value={owner} onChange={setOwner} options={[...new Set(all.map(b => b.commercialOwner).filter(Boolean))].sort()} placeholder="Todos os responsáveis" />
     {bairro && <button className="btn" onClick={() => setBairro('')}>Bairro: {bairro} ✕</button>}
-    {(q || sector || stage || validation || district || bairro) && <button className="btn" onClick={() => { setQ(''); setSector(''); setStage(''); setValidation(''); setDistrict(''); setBairro(''); }}>Limpar filtros</button>}
+    {(q || sector || stage || validation || district || bairro || size || owner) && <button className="btn" onClick={() => { setQ(''); setSector(''); setStage(''); setValidation(''); setDistrict(''); setBairro(''); setSize(''); setOwner(''); }}>Limpar filtros</button>}
     <label className="check"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} />Ver arquivo</label>
     <p className="hint">{list.length} de {all.length} registos</p>
     {!all.length && <p className="card hint">{archived ? 'Arquivo vazio.' : 'Ainda não há empresas. Comece em Registar.'}</p>}

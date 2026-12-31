@@ -15,16 +15,21 @@ import { Expansion } from './screens/Expansion';
 import { live } from './lib/store';
 import MapView, { Focus } from './components/MapView';
 import { BusinessDetail, BusinessForm, Companies, Ctx } from './screens/Companies';
-import { Costs, Opportunities, Prospecting } from './screens/Operations';
+import { Costs, Prospecting } from './screens/Operations';
 import { Districts, Neighbourhoods, Sel, Streets, TerritoryPanel } from './screens/Territory';
-import { Overview, Reports, Settings } from './screens/Admin';
+import { Reports, Settings } from './screens/Admin';
+import { Center } from './screens/Center';
+import { Pipeline, Tasks } from './screens/Work';
+import { PLANNED } from './types';
+import { phaseOf, priorityOf } from './lib/workflow';
+import { alerts } from './lib/reports';
 
-const PAGES = { geral: 'Visão geral', mapa: 'Mapa', expansao: 'Expansão', distritos: 'Distritos', bairros: 'Bairros', ruas: 'Ruas', empresas: 'Empresas', registar: 'Registar', prospeccao: 'Prospecção', oportunidades: 'Oportunidades', custos: 'Custos', relatorios: 'Relatórios', config: 'Configurações', mais: 'Mais' } as const;
+const PAGES = { geral: 'Centro de comando', mapa: 'Mapa', expansao: 'Expansão', distritos: 'Distritos', bairros: 'Bairros', ruas: 'Ruas', empresas: 'Empresas', registar: 'Registar', prospeccao: 'Prospecção', oportunidades: 'Oportunidades', tarefas: 'Tarefas', custos: 'Custos', relatorios: 'Relatórios', config: 'Configurações', mais: 'Mais' } as const;
 type Page = keyof typeof PAGES;
 const ICON: Partial<Record<Page, string>> = { mapa: '◎', prospeccao: '➚', registar: '＋', empresas: '▦', mais: '≡' };
 const BOTTOM: Page[] = ['mapa', 'prospeccao', 'registar', 'empresas', 'mais'];
-const SIDE: Page[] = ['geral', 'mapa', 'expansao', 'distritos', 'bairros', 'ruas', 'empresas', 'registar', 'prospeccao', 'oportunidades', 'custos', 'relatorios', 'config'];
-const MORE: Page[] = ['geral', 'expansao', 'distritos', 'bairros', 'ruas', 'oportunidades', 'custos', 'relatorios', 'config'];
+const SIDE: Page[] = ['geral', 'mapa', 'expansao', 'distritos', 'bairros', 'ruas', 'empresas', 'registar', 'prospeccao', 'oportunidades', 'tarefas', 'custos', 'relatorios', 'config'];
+const MORE: Page[] = ['geral', 'expansao', 'distritos', 'bairros', 'ruas', 'oportunidades', 'tarefas', 'custos', 'relatorios', 'config'];
 
 export default function App() {
   const [initial] = useState(load);
@@ -73,9 +78,10 @@ export default function App() {
   }, [db]);
   const flags = useMemo(() => {
     const visits = live(db.visits).filter(v => v.channel === 'Visita');
-    const done = new Set(visits.filter(v => v.status === 'realizada').map(v => v.businessId)), pending = new Set(visits.filter(v => v.status === 'agendada').map(v => v.businessId));
+    const done = new Set(visits.filter(v => v.status === 'realizada').map(v => v.businessId)), pending = new Set(visits.filter(v => PLANNED.includes(v.status)).map(v => v.businessId));
     const opp = new Set(live(db.opportunities).filter(o => o.status === 'aberta').map(o => o.businessId));
-    return Object.fromEntries(companies.map(b => [b.id, { verified: b.validation === 'Verificada', opportunity: opp.has(b.id), visited: done.has(b.id), pending: pending.has(b.id) }]));
+    const issue = new Set(live(db.tasks).filter(t => !t.done && t.businessId).map(t => t.businessId));
+    return Object.fromEntries(companies.map(b => [b.id, { client: b.stage === 'Cliente', tocontact: ['Identificada', 'Por verificar', 'Verificada', 'Por contactar'].includes(b.stage), issue: issue.has(b.id), verified: b.validation === 'Verificada', opportunity: opp.has(b.id), visited: done.has(b.id), pending: pending.has(b.id) }]));
   }, [db, companies]);
   const marks = useMemo(() => live(db.marks), [db.marks]);
   const surveys = useMemo(() => Object.fromEntries(live(db.surveys).map(s => [s.id, s.survey])), [db.surveys]);
@@ -87,12 +93,24 @@ export default function App() {
   const listCompanies = (s: Sel) => { setFilter(s); setSel(undefined); setOpen(''); setPage('empresas'); };
   const ctx: Ctx = { db, save, layers, bairros, open: setOpen };
 
+  const names = new Map(companies.map(b => [b.id, b.name]));
+  const openCompany = (id: string) => { setOpen(id); setQ(''); };
+  const owners = [...new Set([...companies.map(b => b.commercialOwner), ...live(db.visits).map(v => v.responsible), ...live(db.opportunities).map(o => o.owner), ...live(db.tasks).map(t => t.owner)].filter(Boolean))];
+  const records = () => [
+    ...companies.filter(b => b.contact).map(b => ({ id: `c:${b.id}`, label: `${b.contact} · ${b.name}`, kind: 'Contacto', alias: `${b.phone} ${b.email}`, run: () => openCompany(b.id) })),
+    ...live(db.visits).filter(v => names.has(v.businessId)).map(v => ({ id: `vi:${v.id}`, label: `${names.get(v.businessId)} · ${v.date}`, kind: 'Visita', alias: `${v.responsible} ${v.objective ?? ''} ${v.result} ${v.status}`, run: () => openCompany(v.businessId) })),
+    ...live(db.opportunities).filter(o => names.has(o.businessId)).map(o => ({ id: `o:${o.id}`, label: `${names.get(o.businessId)} · ${o.service}`, kind: 'Oportunidade', alias: `${phaseOf(o)} ${o.need ?? ''} ${o.owner ?? ''}`, run: () => openCompany(o.businessId) })),
+    ...live(db.tasks).map(t => ({ id: `t:${t.id}`, label: t.title, kind: 'Tarefa', alias: `${t.owner ?? ''} ${priorityOf(t)}`, run: () => { setQ(''); go('tarefas'); } })),
+    ...owners.map(n => ({ id: `r:${n}`, label: n, kind: 'Responsável', alias: '', run: () => { setQ(''); go('tarefas'); } })),
+  ];
+  const found = q.trim().length < 2 ? [] : records().filter(x => norm(`${x.label} ${x.alias}`).includes(norm(q)));
   const hits = q.trim().length < 2 ? [] : [
     ...companies.filter(b => norm(b.name).includes(norm(q))).map(b => ({ label: b.name, kind: 'Empresa', run: () => { setOpen(b.id); setQ(''); if (b.lat !== null) setFocus({ point: [b.lng!, b.lat], n: Date.now() }); } })),
     ...DISTRICTS.filter(d => norm(d.name).includes(norm(q))).map(d => ({ label: d.name, kind: 'Distrito', run: () => show({ district: d.name }) })),
     ...bairros().filter(b => norm(b).includes(norm(q))).map(b => ({ label: b, kind: 'Bairro', run: () => show({ bairro: b }) })),
     ...(layers.streets?.data.features || []).filter(f => norm(f.properties!.name).includes(norm(q))).map(f => ({ label: `${f.properties!.name} ${f.properties!.bairro}`, kind: 'Rua', run: () => show({ street: f.properties!.key }) })),
-  ].slice(0, 8);
+    ...found,
+  ].slice(0, 12);
 
   useEffect(() => {
     const now = { page, openId, sel }, before = current.current;
@@ -130,6 +148,7 @@ export default function App() {
     ...views.map(v => ({ id: `v:${v.name}`, label: v.name, kind: 'Vista guardada', run: () => openView(v) })),
     ...views.map(v => ({ id: `x:${v.name}`, label: `Apagar vista ${v.name}`, kind: 'Vista guardada', run: () => { const next = views.filter(x => x.name !== v.name); setViews(next); write('views', next); } })),
     ...bairros().map(b => ({ id: `b:${b}`, label: b, kind: 'Bairro', alias: 'abrir', run: () => show({ bairro: b }) })),
+    ...records(),
     ...companies.map(b => ({ id: `e:${b.id}`, label: b.name, kind: 'Empresa', alias: `${b.bairro} ${b.sector} ${b.contact} ${b.phone} ${b.street}`, run: () => setOpen(b.id) })),
   ];
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -152,7 +171,8 @@ export default function App() {
   const content = () => {
     if (openId) return <BusinessDetail key={openId} {...ctx} id={openId} back={() => setOpen('')} />;
     switch (page) {
-      case 'geral': return <Overview {...ctx} />;
+      case 'geral': return <Center {...ctx} show={show} go={p => go(p as Page)} />;
+      case 'tarefas': return <Tasks {...ctx} />;
       case 'expansao': return <Expansion {...ctx} show={show} />;
       case 'distritos': return <Districts {...ctx} show={show} listCompanies={listCompanies} />;
       case 'bairros': return <Neighbourhoods {...ctx} show={show} listCompanies={listCompanies} />;
@@ -160,7 +180,7 @@ export default function App() {
       case 'empresas': return <Companies key={JSON.stringify(filter)} {...ctx} initial={filter} />;
       case 'registar': return <BusinessForm key={JSON.stringify(preset)} {...ctx} preset={preset?.district ? { district: preset.district, bairro: preset.bairro ?? '' } : undefined} done={id => { setPreset(undefined); setPage('empresas'); setOpen(id); }} />;
       case 'prospeccao': return <Prospecting {...ctx} />;
-      case 'oportunidades': return <Opportunities {...ctx} />;
+      case 'oportunidades': return <Pipeline {...ctx} />;
       case 'custos': return <Costs {...ctx} />;
       case 'relatorios': return <Reports {...ctx} />;
       case 'config': return <Settings {...ctx} setLayers={setLayers} />;

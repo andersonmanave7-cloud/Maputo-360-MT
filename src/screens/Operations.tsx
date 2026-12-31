@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { COST_CATEGORIES, STAGES } from '../types';
+import { COST_CATEGORIES, PLANNED, STAGES } from '../types';
 import { DISTRICTS } from '../data/territory';
 import { districtOf, live, today, upsert } from '../lib/store';
 import { active, metrics, mzn, pct } from '../lib/metrics';
@@ -10,7 +10,7 @@ export function Prospecting({ db, open }: Ctx) {
   const names = new Map(active(db).map(b => [b.id, b]));
   const visits = live(db.visits).filter(v => names.has(v.businessId));
   const t = today();
-  const planned = visits.filter(v => v.status === 'agendada').sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const planned = visits.filter(v => PLANNED.includes(v.status)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const last = new Map<string, (typeof visits)[number]>();
   visits.filter(v => v.status === 'realizada').sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).forEach(v => last.set(v.businessId, v));
   const follow = [...last.values()].filter(v => v.nextDate).sort((a, b) => a.nextDate.localeCompare(b.nextDate));
@@ -27,18 +27,6 @@ export function Prospecting({ db, open }: Ctx) {
     {STAGES.map(s => { const l = active(db).filter(b => b.stage === s); return <details key={s} className="card"><summary><span>{s}</span><b>{l.length}</b></summary>{l.map(b => <button key={b.id} className="btn full" onClick={() => open(b.id)}>{b.name}</button>)}</details>; })}
     <h2>Visitas realizadas</h2>{!done.length && <p className="hint">Ainda nenhuma.</p>}
     {done.map(v => row(v.businessId, v.id, v.date, [v.responsible, v.result].filter(Boolean).join(' · ')))}
-  </div>;
-}
-
-export function Opportunities({ db, open }: Ctx) {
-  const names = new Map(active(db).map(b => [b.id, b.name]));
-  const list = live(db.opportunities).filter(o => names.has(o.businessId));
-  const m = metrics(db);
-  return <div className="stack">
-    <h1>Oportunidades</h1>
-    <div className="grid"><Stat label="Pipeline aberto" value={mzn(m.pipeline)} /><Stat label="Valor esperado (hipótese)" value={m.open ? mzn(m.expected) : null} /><Stat label="Contratado" value={mzn(m.contracted)} /><Stat label="Recebido" value={mzn(m.received)} /></div>
-    {!list.length && <p className="card hint">Crie a primeira oportunidade na ficha de uma empresa.</p>}
-    {(['aberta', 'ganha', 'perdida'] as const).map(s => list.some(o => o.status === s) && <div className="stack" key={s}><h2>{s}</h2>{list.filter(o => o.status === s).map(o => <button key={o.id} className="card item between" onClick={() => open(o.businessId)}><span><b>{names.get(o.businessId)}</b><small>{o.service} · {o.probability}%</small></span><b>{mzn(o.value)}</b></button>)}</div>)}
   </div>;
 }
 

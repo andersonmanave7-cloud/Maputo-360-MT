@@ -1,7 +1,13 @@
-export const STAGES = ['Identificada', 'Contactada', 'Visita agendada', 'Visitada', 'Oportunidade', 'Proposta', 'Negociação', 'Cliente', 'Perdida', 'Inactiva'] as const;
+export const STAGES = ['Identificada', 'Por verificar', 'Verificada', 'Por contactar', 'Contactada', 'Visita agendada', 'Visitada', 'Oportunidade', 'Proposta', 'Negociação', 'Cliente', 'Perdida', 'Inactiva'] as const;
 export type Stage = (typeof STAGES)[number];
-export const SECTORS = ['Comércio', 'Restauração', 'Hotelaria', 'Saúde', 'Educação', 'Construção', 'Imobiliário', 'Indústria', 'Transportes', 'Logística', 'Serviços profissionais', 'Finanças', 'Tecnologia', 'Distribuição', 'Administração pública', 'Outros'];
+export const SECTORS = ['Comércio', 'Restauração', 'Hotelaria', 'Saúde', 'Educação', 'Construção', 'Imobiliário', 'Indústria', 'Transportes', 'Logística', 'Serviços profissionais', 'Finanças', 'Tecnologia', 'Distribuição', 'Administração pública', 'Agricultura', 'Outros'];
 export const SERVICES = ['Sites e lojas online', 'Sistemas de vendas e gestão', 'Contabilidade e finanças', 'Logística e compras', 'Outro'];
+export const VISIT_STATUSES = ['planeada', 'agendada', 'em curso', 'realizada', 'reagendada', 'cancelada'] as const;
+export const PLANNED: readonly string[] = ['planeada', 'agendada', 'em curso', 'reagendada'];
+export const VISIT_TYPES = ['Primeira visita', 'Seguimento', 'Demonstração', 'Recolha de informação', 'Entrega de proposta', 'Outra'];
+export const PHASES = ['Oportunidade identificada', 'Qualificação', 'Primeiro contacto', 'Reunião', 'Proposta', 'Negociação', 'Fechada — ganha', 'Fechada — perdida'] as const;
+export type Phase = (typeof PHASES)[number];
+export const PRIORITIES = ['Crítica', 'Alta', 'Média', 'Baixa'];
 export const COST_CATEGORIES = ['Transporte', 'Combustível', 'Alimentação', 'Comunicação', 'Materiais comerciais', 'Outros custos'];
 export const VALIDATIONS = ['Identificada', 'Verificada', 'Importada'] as const;
 export const POTENTIALS = ['Alto', 'Médio', 'Baixo'];
@@ -19,12 +25,12 @@ export interface Business extends Base {
   stage: Stage; qualified: boolean; archived: boolean; createdAt: string; photos: string[];
   history: { at: string; text: string }[];
 }
-export interface Visit extends Base { businessId: string; channel: string; date: string; time: string; status: 'agendada' | 'realizada' | 'cancelada'; responsible: string; result: string; need: string; notes: string; minutes: number; nextAction: string; nextDate: string }
-export interface Opportunity extends Base { businessId: string; service: string; value: number; probability: number; status: 'aberta' | 'ganha' | 'perdida'; received: number; createdAt: string }
+export interface Visit extends Base { businessId: string; channel: string; date: string; time: string; status: (typeof VISIT_STATUSES)[number]; objective: string; visitType: string; photos: string[]; responsible: string; result: string; need: string; notes: string; minutes: number; nextAction: string; nextDate: string }
+export interface Opportunity extends Base { businessId: string; service: string; value: number; probability: number; status: 'aberta' | 'ganha' | 'perdida'; received: number; createdAt: string; phase: Phase | ''; need: string; owner: string; nextAction: string; due: string; closedAt: string; lossReason: string; history: { at: string; text: string }[] }
 export interface Expense extends Base { date: string; category: string; amount: number; district: string; bairro: string; visitId: string; responsible: string; note: string }
 /** Operação de expansão de um distrito (id "d:CODE") ou bairro (id "b:CODE:nome"). O estado visual é calculado, não escolhido. */
 export interface Territory extends Base { district: string; bairro: string; startedAt: string; suspended: boolean; responsible: string; validatedAt: string; validatedBy: string }
-export interface Task extends Base { territoryId: string; title: string; kind: 'tarefa' | 'pendencia'; critical: boolean; done: boolean; doneAt: string; due: string }
+export interface Task extends Base { territoryId: string; title: string; kind: 'tarefa' | 'pendencia'; critical: boolean; done: boolean; doneAt: string; due: string; priority: string; owner: string; started: boolean; businessId: string; opportunityId: string; comments: { at: string; text: string }[]; history: { at: string; text: string }[] }
 export interface Survey extends Base { name: string; district: string; bairro: string; survey: 'Por levantar' | 'Em curso' | 'Levantada' }
 export interface Criteria extends Base { minCompanies: number; visitedPct: number; streetsPct: number; verifiedPct: number }
 export interface ExtraBairro extends Base { district: string; name: string }
