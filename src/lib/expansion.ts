@@ -76,3 +76,9 @@ export const start = (db: DB, district: string, bairro = '') => {
   if (bairro && !opOf(d, territoryId(district))?.startedAt) d = setOperation(d, district, '', { startedAt: now() }, 'Expansão iniciada');
   return d;
 };
+
+/** Uma validação deixa de contar quando os critérios falham: depois é preciso validar de novo, mesmo que voltem a cumprir-se. */
+export function reconcile(db: DB): DB {
+  const list = live(db.territories).filter(t => t.validatedAt).sort((a, b) => Number(!a.bairro) - Number(!b.bairro));
+  return list.reduce((d, t) => (assess(d, t.district, t.bairro).ready ? d : setOperation(d, t.district, t.bairro, { validatedAt: '', validatedBy: '' }, 'Validação anulada: critérios deixaram de ser cumpridos')), db);
+}

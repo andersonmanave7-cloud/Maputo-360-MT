@@ -23,6 +23,11 @@ export async function loadLayers(): Promise<Layers> {
 export const saveLayer = (id: LayerId, l: Layer) => idb('readwrite', s => s.put(l, id));
 export const removeLayer = (id: LayerId) => idb('readwrite', s => s.delete(id));
 
+/** Anéis fechados, com pelo menos quatro pontos, dentro da região de Maputo (lon/lat). */
+function valid(g: any) {
+  const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+  return polys.every((p: any) => p.every((r: any) => r.length >= 4 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] && r.every(([x, y]: number[]) => x >= 32.3 && x <= 33.2 && y >= -26.3 && y <= -25.6)));
+}
 /** Reconhece o nome oficial do catálogo em qualquer propriedade de texto do polígono. */
 export function matchPolygons(id: 'districts' | 'bairros', fc: FeatureCollection, source: string): Layer {
   const names = id === 'districts' ? DISTRICTS.map(d => d.name) : DISTRICTS.flatMap(d => d.bairros);
@@ -32,8 +37,10 @@ export function matchPolygons(id: 'districts' | 'bairros', fc: FeatureCollection
   for (const f of fc.features || []) {
     if (!f.geometry || !/Polygon/.test(f.geometry.type)) continue;
     const vals = Object.values(f.properties || {}).filter(v => typeof v === 'string') as string[];
-    const name = vals.map(v => by.get(norm(v.replace(/distrito( municipal)?( de)?|bairro( de)?/i, '')))).find(Boolean);
-    if (name) features.push({ type: 'Feature', geometry: f.geometry, properties: { name } }); else unmatched++;
+    const found = new Set(vals.map(v => by.get(norm(v.replace(/distrito( municipal)?( de)?|bairro( de)?/i, '')))).filter(Boolean));
+    // Dois nomes diferentes na mesma forma: não se adivinha qual é.
+    const name = found.size === 1 ? [...found][0] : undefined;
+    if (name && valid(f.geometry)) features.push({ type: 'Feature', geometry: f.geometry, properties: { name } }); else unmatched++;
   }
   if (!features.length) throw new Error(`Nenhum polígono com nome de ${id === 'districts' ? 'distrito' : 'bairro'} de Maputo foi reconhecido.`);
   return { data: { type: 'FeatureCollection', features }, source, importedAt: new Date().toISOString(), unmatched };

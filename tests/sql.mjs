@@ -8,7 +8,7 @@ const db = new PGlite({ extensions: { postgis } });
 await db.exec(`create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true),'')::uuid $$;
 grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
-for (const f of ['001_schema.sql', '002_security.sql']) await db.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
+for (const f of ['001_schema.sql', '002_security.sql', '003_integridade.sql']) await db.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const ok = m => console.log('ok -', m);
 ok('migrations aplicadas');
 
@@ -47,3 +47,7 @@ for (const [type, table] of [['Business', 'businesses'], ['Visit', 'business_vis
   assert.deepEqual(missing, [], table);
 }
 ok('campos da aplicação correspondem às colunas');
+
+// Integridade entre organizações: não se pode ligar uma visita à empresa de outra organização.
+await db.exec('reset role'); await db.exec(`insert into businesses(id,organization_id,name) values ('org1-empresa','${o1}','X')`); await as(b);
+await assert.rejects(db.query(`insert into business_visits(id,organization_id,business_id,date) values ('x','${o2}','org1-empresa','2026-12-01')`)); ok('visita não aponta para empresa de outra organização');

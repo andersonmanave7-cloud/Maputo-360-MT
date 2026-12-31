@@ -13,4 +13,13 @@
 | Cores do território (leitura dos pixels do mapa): azul ao seleccionar, cor anterior restaurada, amarelo ao iniciar, vermelho com pendência crítica, verde só após validação, persistência (polígonos de teste) | Passou nos 3 ecrãs |
 | Importação CSV | Passou |
 
+
+## 31-12-2026
+| Teste | Resultado |
+|---|---|
+| Unidade (Vitest): catálogo, estados, polígonos, duplicados, CSV, conversões, fusão da sincronização (14 testes) | Passou |
+| SQL: os anteriores e a integridade entre organizações (migration 003) | Passou |
+| E2E Chromium, 3 ecrãs | Passou |
+| `sync()` contra um Supabase real, e o ecrã de conflitos | **Não testado** |
+
 O fluxo cobre: leitura de dados antigos, importação de limites, atribuição automática de bairro, registo, visita, oportunidade, conversão, bloqueio de duplicado, custo, pesquisa, ruas, arquivo, persistência e exportação.

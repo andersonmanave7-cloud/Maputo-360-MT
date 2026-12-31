@@ -5,7 +5,9 @@ import { DISTRICTS } from '../data/territory';
 import { live, parse, today, KEY } from '../lib/store';
 import { Layer, LayerId, Layers, fetchMozgis, importStreets, matchPolygons, removeLayer, saveLayer } from '../lib/geo';
 import { active, metrics, monthly, mzn, pct, priority, WEIGHTS, WeightKey } from '../lib/metrics';
-import { supabase, sync } from '../lib/sync';
+import { absorb, Conflict, pending, snapshot, supabase, sync } from '../lib/sync';
+import { read, write } from '../lib/ui';
+import { load, upsert } from '../lib/store';
 import { planImport } from '../lib/csv';
 import { fetchOsmBoundaries } from '../lib/geo';
 import { Bars, Input, Select, Stat } from '../components/ui';
@@ -55,6 +57,8 @@ export function Reports({ db, bairros }: Ctx) {
 export function Settings({ db, save, layers, setLayers }: Ctx & { setLayers: (l: Layers) => void }) {
   const [msg, setMsg] = useState(''); const [text, setText] = useState(''); const [busy, setBusy] = useState(false);
   const [session, setSession] = useState<Session | null>(null); const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
+  const [conflicts, setConflicts] = useState(() => read<Conflict[]>('conflicts', []));
+  const drop = (i: number) => { const next = conflicts.filter((_, j) => j !== i); setConflicts(next); write('conflicts', next); };
   useEffect(() => { if (!supabase) return; supabase.auth.getSession().then(r => setSession(r.data.session)); const { data } = supabase.auth.onAuthStateChange((_, s) => setSession(s)); return () => data.subscription.unsubscribe(); }, []);
   const run = async (fn: () => Promise<string>) => { setBusy(true); setMsg('A trabalhar…'); try { setMsg(await fn()); } catch (e: any) { setMsg(e instanceof SyntaxError ? 'O conteúdo não é um ficheiro válido.' : e.message || 'Falhou.'); } setBusy(false); };
   const restore = (t: string) => run(async () => { const d: DB = parse(t); if (!confirm(`Substituir os dados actuais (${db.businesses.length} empresas) pela cópia (${d.businesses.length})?`)) return 'Nada foi alterado.'; if (!save(d)) throw new Error('Não foi possível gravar.'); setText(''); return 'Cópia reposta.'; });
@@ -63,7 +67,16 @@ export function Settings({ db, save, layers, setLayers }: Ctx & { setLayers: (l:
   return <div className="stack"><h1>Configurações</h1>
     {msg && <p role="status" className="card">{msg}</p>}
     <h2>Sincronização (Supabase)</h2>
-    {!supabase ? <p className="card hint">Não configurada. Os dados ficam só neste navegador. Para ligar, siga o README.</p> : session ? <div className="card stack"><small>Sessão: {session.user.email}</small><button className="btn go" disabled={busy} onClick={() => run(async () => { if (!save(await sync(db))) throw new Error('Não foi possível gravar.'); return 'Sincronizado.'; })}>Sincronizar agora</button><button className="btn" onClick={() => supabase!.auth.signOut()}>Sair</button></div> :
+    {!supabase ? <p className="card hint">Não configurada. Os dados ficam só neste navegador. Para ligar, siga o README.</p> : session ? <div className="card stack"><small>Sessão: {session.user.email}</small><button className="btn go" disabled={busy} onClick={() => run(async () => {
+      const r = await sync(db, read('synced', {}));
+      // Junta com o que foi gravado enquanto a sincronização decorria.
+      if (!save(absorb(load().db, r.db))) throw new Error('Não foi possível gravar.');
+      write('synced', snapshot(r.db)); write('syncedAt', new Date().toISOString());
+      const all = [...read<Conflict[]>('conflicts', []), ...r.conflicts].slice(-100); write('conflicts', all); setConflicts(all);
+      return `Sincronizado: ${r.sent} registos enviados${r.conflicts.length ? `, ${r.conflicts.length} conflitos para rever` : ''}.`;
+    })}>Sincronizar agora</button><small>{pending(db, read('synced', {}))} registos por enviar · {read('syncedAt', '') ? `última sincronização ${new Date(read('syncedAt', '')).toLocaleString('pt-PT')}` : 'nunca sincronizado'}</small>
+    {conflicts.map((c, i) => <div className="card stack" key={c.at + i}><small>Conflito em {c.collection}: “{c.other.name || c.other.title || c.other.id}” foi alterado em dois aparelhos. Ficou a versão mais recente.</small>
+      <div className="row wrap"><button type="button" className="btn" onClick={() => { if (save(upsert(db, c.collection, c.other, `Conflito resolvido: ${c.collection}`))) drop(i); }}>Usar a outra versão</button><button type="button" className="btn" onClick={() => drop(i)}>Manter</button></div></div>)}<button className="btn" onClick={() => supabase!.auth.signOut()}>Sair</button></div> :
       <form className="card stack" onSubmit={e => { e.preventDefault(); run(async () => { const { error } = await supabase!.auth.signInWithPassword({ email, password }); if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Email ou palavra-passe incorrectos.' : error.message); setPassword(''); return 'Sessão iniciada.'; }); }}><Input label="Email" type="email" value={email} onChange={setEmail} /><Input label="Palavra-passe" type="password" value={password} onChange={setPassword} /><button className="btn go" disabled={busy || !email || !password}>Entrar</button></form>}
     <h2>Dados geográficos</h2>
     {([['districts', 'Limites dos distritos'], ['bairros', 'Limites dos bairros'], ['streets', 'Ruas']] as [LayerId, string][]).map(([id, label]) => <div className="card stack" key={id}>

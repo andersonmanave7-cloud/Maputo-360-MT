@@ -6,6 +6,7 @@ Versão 2.0: estados territoriais com preenchimento do polígono, expansão por 
 Fase 1 do documento "Interaction & Intelligence": central de comandos (Ctrl/Cmd+K), atalhos, caminho de navegação e voltar, painel do território com separadores, painel redimensionável no computador, vistas guardadas, filtros preservados, medir, 3D (edifícios só quando o mapa base os fornece, por verificar) e ecrã completo.
 
 Ainda não feito: separadores de trabalho, vários painéis e arrastar, atalhos configuráveis, filtros da lista reflectidos no mapa, satélite/terreno/híbrido (falta fornecedor), comparação, centro de alertas, assistente de IA (precisa de servidor e chave paga), automações e grafo de relações.
+Fase Zero do Master Prompt: ver `MASTER_AUDIT.md`. Da Fase 1 (dados e sincronização) estão feitos: contagem do que falta enviar, repetição em falhas de rede, registo de conflitos com escolha da versão, e edições preservadas durante a sincronização. Faltam: sincronização automática, paginação incremental, hora do servidor, gestão de utilizadores.
 ## Pronto mas por ligar ou validar
 - Login e sincronização Supabase (código escrito, nunca ligado a um projecto real).
 - Limites e ruas: é preciso importá-los.

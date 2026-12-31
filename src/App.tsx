@@ -9,7 +9,7 @@ import { DISTRICTS, norm } from './data/territory';
 import { load, persist, upsert } from './lib/store';
 import { Layers, loadLayers } from './lib/geo';
 import { active } from './lib/metrics';
-import { assess, bairrosOf, STATUS, Status } from './lib/expansion';
+import { assess, bairrosOf, reconcile, STATUS, Status } from './lib/expansion';
 import { fetchMozgis, fetchOsmBoundaries, saveLayer } from './lib/geo';
 import { Expansion } from './screens/Expansion';
 import { live } from './lib/store';
@@ -60,7 +60,7 @@ export default function App() {
   // Se os dados antigos não puderam ser lidos, não gravamos por cima deles.
   const save = useCallback((next: DB) => {
     if (initial.error) { setError(initial.error); return false; }
-    try { persist(next); setDb(next); setError(''); return true; }
+    try { const checked = reconcile(next); persist(checked); setDb(checked); setError(''); return true; }
     catch { setError('Não foi possível gravar neste dispositivo. Exporte uma cópia e liberte espaço.'); return false; }
   }, []);
   const bairros = useCallback((district?: string) => DISTRICTS.filter(d => !district || d.name === district).flatMap(d => [...d.bairros, ...db.extraBairros.filter(x => x.district === d.name).map(x => x.name)]), [db.extraBairros]);
